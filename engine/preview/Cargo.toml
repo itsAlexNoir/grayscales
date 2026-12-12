@@ -1,0 +1,13 @@
+[package]
+name = "gs-preview"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+gs-studio = { path = "../studio" }
+gs-brush = { path = "../brush" }
+gs-render = { path = "../render" }
+gs-analysis = { path = "../analysis" }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+winit = "0.30.13"
+wgpu = "31.0.1"

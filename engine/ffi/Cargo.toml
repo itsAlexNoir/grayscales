@@ -1,0 +1,14 @@
+[package]
+name = "gs-ffi"
+edition.workspace = true
+version.workspace = true
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+gs-analysis = { path = "../analysis" }
+gs-brush = { path = "../brush" }
+gs-render = { path = "../render" }
+gs-studio = { path = "../studio" }
+wgpu = "31.0.1"

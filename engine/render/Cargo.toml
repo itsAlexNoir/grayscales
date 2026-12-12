@@ -1,0 +1,17 @@
+[package]
+name = "gs-render"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+bytemuck = { version = "1.25.2", features = ["derive"] }
+gs-core = { path = "../core" }
+gs-analysis = { path = "../analysis" }
+wgpu = "31.0.1"
+
+[dev-dependencies]
+pollster = "1.0.3"
+wgpu = "31.0.1"
+
+[dev-dependencies.gs-brush]
+path = "../brush"

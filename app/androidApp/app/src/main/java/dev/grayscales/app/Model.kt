@@ -1,0 +1,258 @@
+package dev.grayscales.app
+
+import android.app.Application
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ColorSpace
+import android.graphics.ImageDecoder
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.edit
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import java.nio.ByteBuffer
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class Focus { OFF, PICKING, FOCUSED }
+
+/** What a touch on the picture does. */
+enum class Tool { DRAW, EYEDROPPER, CROP }
+
+const val HIGHLIGHT = 0
+const val BLINK = 1
+const val ISOLATE = 2
+
+/** The value scale as the engine has it. */
+data class Info(
+    val cuts: List<Int> = emptyList(),
+    val colours: List<Int> = emptyList(),
+    val histogram: List<Int> = emptyList(),
+)
+
+data class Pick(val colour: Int, val value: Int, val group: Int)
+
+/** What the controls change, and the engine's document. */
+class Model(app: Application) : AndroidViewModel(app) {
+    val library = Library(app)
+
+    /** The id of the study on screen. */
+    var study by mutableStateOf(library.recent().firstOrNull() ?: library.newId())
+        private set
+    private val prefs = app.getSharedPreferences("controls", Context.MODE_PRIVATE)
+
+    var view by mutableIntStateOf(2)
+    var groups by mutableIntStateOf(3)
+    var fitted by mutableStateOf(true)
+    var sigma by mutableFloatStateOf(3f)
+    var lightness by mutableStateOf(true)
+    var outline by mutableIntStateOf(0)
+    var outlineWidth by mutableFloatStateOf(2f)
+    var palette by mutableIntStateOf(0)
+
+    /** The value group singled out, or -1. */
+    var selected by mutableIntStateOf(-1)
+    var selectMode by mutableIntStateOf(HIGHLIGHT)
+    var selectionColour by mutableIntStateOf(0xff4632)
+
+    /** Turned on and off by a timer while blinking. */
+    var blinkOn by mutableStateOf(true)
+    var brightness by mutableFloatStateOf(0f)
+    var contrast by mutableFloatStateOf(1f)
+    var saturation by mutableFloatStateOf(1f)
+    var flip by mutableStateOf(false)
+    var tool by mutableStateOf(Tool.DRAW)
+        private set
+    var info by mutableStateOf(Info())
+    var picked by mutableStateOf<Pick?>(null)
+    var hasCrop by mutableStateOf(false)
+    var fullScreen by mutableStateOf(false)
+    var keepAwake by mutableStateOf(false)
+
+    fun use(next: Tool) {
+        tool = next
+        picked = null
+        hasCrop = false
+        if (next != Tool.DRAW) focus = Focus.OFF
+    }
+
+    /** Singles out a value group, or lets it go. */
+    fun select(group: Int) {
+        selected = if (selected == group) -1 else group
+        blinkOn = true
+        if (selected >= 0) view = 2
+    }
+
+    /** The settings in the order the engine reads them. */
+    fun settings(): FloatArray {
+        val shown = selectMode != BLINK || blinkOn
+        fun flag(on: Boolean) = if (on) 1f else 0f
+        return floatArrayOf(
+            view.toFloat(), groups.toFloat(), flag(fitted), sigma, flag(lightness),
+            outline.toFloat(), outlineWidth, palette.toFloat(),
+            (if (shown) selected else -1).toFloat(), flag(selectMode == ISOLATE),
+            selectionColour.toFloat(), brightness, contrast, saturation, flag(flip),
+        )
+    }
+
+    fun refreshInfo() {
+        val data = Engine.info(engine) ?: return
+        val count = data[0]
+        val next = Info(
+            cuts = data.copyOfRange(1, 1 + count).toList(),
+            colours = data.copyOfRange(12, 13 + count).toList(),
+            histogram = data.copyOfRange(24, 280).toList(),
+        )
+        if (next != info) info = next
+    }
+
+    /** Turns the marked part into a new study. */
+    fun crop() {
+        val id = library.newId()
+        if (Engine.cropInto(engine, library.folder(id).path)) {
+            use(Tool.DRAW)
+            open(id)
+        }
+    }
+
+    var gridKind by mutableIntStateOf(0)
+    var columns by mutableIntStateOf(3)
+    var rows by mutableIntStateOf(3)
+    var squares by mutableIntStateOf(6)
+    var gridColor by mutableIntStateOf(0xffd200)
+    var gridOpacity by mutableFloatStateOf(1f)
+    var gridWidth by mutableFloatStateOf(2f)
+    var diagonals by mutableStateOf(false)
+    var labels by mutableStateOf(false)
+    var zoomToCell by mutableStateOf(true)
+    var hideOthers by mutableStateOf(false)
+    var focus by mutableStateOf(Focus.OFF)
+
+    var brushSize by mutableFloatStateOf(14f)
+    var opacity by mutableFloatStateOf(1f)
+    var colour by mutableIntStateOf(0xcc291f)
+    var erase by mutableStateOf(false)
+
+    /** The engine's handle. A new one for each study. */
+    var engine by mutableStateOf(start(null))
+        private set
+
+    /** Counts the engines, since a new one can be given an old one's address. */
+    var generation by mutableIntStateOf(0)
+        private set
+
+    private fun start(photo: Triple<ByteArray, Int, Int>?): Long {
+        library.touch(study)
+        val folder = library.folder(study).path
+        return if (photo == null) {
+            Engine.create(null, 1600, 1200, folder)
+        } else {
+            Engine.create(photo.first, photo.second, photo.third, folder)
+        }
+    }
+
+    private fun switchTo(id: String, photo: Triple<ByteArray, Int, Int>? = null) {
+        // The old study finishes saving before the new one starts.
+        Engine.destroy(engine)
+        engine = 0L
+        focus = Focus.OFF
+        study = id
+        engine = start(photo)
+        generation++
+    }
+
+    fun open(id: String) {
+        if (id != study) switchTo(id)
+    }
+
+    fun delete(id: String) {
+        library.delete(id)
+        if (id == study) switchTo(library.recent().firstOrNull() ?: library.newId())
+    }
+
+    // The controls are remembered; the photo and drawing are the engine's job.
+    init {
+        prefs.run {
+            view = getInt("view", view)
+            groups = getInt("groups", groups)
+            fitted = getBoolean("fitted", fitted)
+            sigma = getFloat("sigma", sigma)
+            lightness = getBoolean("lightness", lightness)
+            outline = getInt("outline", outline)
+            outlineWidth = getFloat("outlineWidth", outlineWidth)
+            palette = getInt("palette", palette)
+            selectMode = getInt("selectMode", selectMode)
+            selectionColour = getInt("selectionColour", selectionColour)
+            keepAwake = getBoolean("keepAwake", keepAwake)
+            gridKind = getInt("gridKind", gridKind)
+            columns = getInt("columns", columns)
+            rows = getInt("rows", rows)
+            squares = getInt("squares", squares)
+            gridColor = getInt("gridColor", gridColor)
+            gridOpacity = getFloat("gridOpacity", gridOpacity)
+            gridWidth = getFloat("gridWidth", gridWidth)
+            diagonals = getBoolean("diagonals", diagonals)
+            labels = getBoolean("labels", labels)
+            zoomToCell = getBoolean("zoomToCell", zoomToCell)
+            hideOthers = getBoolean("hideOthers", hideOthers)
+            brushSize = getFloat("brushSize", brushSize)
+            opacity = getFloat("opacity", opacity)
+            colour = getInt("colour", colour)
+        }
+    }
+
+    fun save() {
+        prefs.edit {
+            putInt("view", view).putInt("groups", groups).putBoolean("fitted", fitted)
+            putFloat("sigma", sigma).putBoolean("lightness", lightness)
+            putInt("outline", outline).putFloat("outlineWidth", outlineWidth)
+            putInt("palette", palette).putInt("selectMode", selectMode)
+            putInt("selectionColour", selectionColour).putBoolean("keepAwake", keepAwake)
+            putInt("gridKind", gridKind)
+            putInt("columns", columns).putInt("rows", rows).putInt("squares", squares)
+            putInt("gridColor", gridColor).putFloat("gridOpacity", gridOpacity)
+            putFloat("gridWidth", gridWidth).putBoolean("diagonals", diagonals)
+            putBoolean("labels", labels).putBoolean("zoomToCell", zoomToCell)
+            putBoolean("hideOthers", hideOthers).putFloat("brushSize", brushSize)
+            putFloat("opacity", opacity).putInt("colour", colour)
+        }
+    }
+
+    fun load(uri: Uri) {
+        viewModelScope.launch {
+            val photo = withContext(Dispatchers.Default) { decode(uri) } ?: return@launch
+            switchTo(library.newId(), photo)
+        }
+    }
+
+    /** An upright sRGB copy that fits 2224 x 1668 either way round, as RGBA bytes. */
+    private fun decode(uri: Uri): Triple<ByteArray, Int, Int>? = runCatching {
+        val source = ImageDecoder.createSource(getApplication<Application>().contentResolver, uri)
+        val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            val w = info.size.width
+            val h = info.size.height
+            val k = minOf(1f, 2224f / max(w, h), 1668f / min(w, h))
+            decoder.setTargetSize(max(1, (w * k).roundToInt()), max(1, (h * k).roundToInt()))
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+        }
+        val rgba = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        val bytes = ByteBuffer.allocate(rgba.width * rgba.height * 4)
+        rgba.copyPixelsToBuffer(bytes)
+        Triple(bytes.array(), rgba.width, rgba.height)
+    }.getOrNull()
+
+    override fun onCleared() {
+        // The view can still be torn down after this; 0 is ignored by the engine.
+        Engine.destroy(engine)
+        engine = 0L
+    }
+}

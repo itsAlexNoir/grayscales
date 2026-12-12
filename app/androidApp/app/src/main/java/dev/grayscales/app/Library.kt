@@ -1,0 +1,44 @@
+package dev.grayscales.app
+
+import android.content.Context
+import android.graphics.Bitmap
+import java.io.File
+
+/** The studies kept on this device: one folder each, written by the engine. */
+class Library(context: Context) {
+    private val root = context.filesDir.resolve("studies")
+    private val old = context.filesDir.resolve("study")
+
+    fun folder(id: String): File = root.resolve(id)
+
+    fun newId() = System.currentTimeMillis().toString()
+
+    /** Notes that a study was opened, which puts it first in the gallery. */
+    fun touch(id: String) {
+        folder(id).mkdirs()
+        folder(id).resolve("opened").writeText("")
+    }
+
+    /** Most recently opened first. */
+    fun recent(): List<String> {
+        // The single study that earlier versions kept.
+        if (old.exists()) {
+            root.mkdirs()
+            val id = newId()
+            if (old.renameTo(folder(id))) touch(id)
+        }
+        return root.list().orEmpty()
+            .filter { folder(it).resolve("photo").exists() }
+            .sortedByDescending { folder(it).resolve("opened").lastModified() }
+    }
+
+    fun delete(id: String) {
+        folder(id).deleteRecursively()
+    }
+
+    fun thumbnail(id: String): Bitmap? {
+        val data = Engine.thumbnail(folder(id).path, 480) ?: return null
+        val width = data[0]
+        return Bitmap.createBitmap(data, 2, width, width, data[1], Bitmap.Config.ARGB_8888)
+    }
+}

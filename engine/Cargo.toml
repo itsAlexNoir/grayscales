@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+members = ["core", "brush", "analysis", "render", "studio", "ffi", "android", "preview"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# Pixel loops are unusable without optimisation.
+[profile.dev]
+opt-level = 2

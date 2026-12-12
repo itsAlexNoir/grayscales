@@ -1,0 +1,6 @@
+[package]
+name = "gs-analysis"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]

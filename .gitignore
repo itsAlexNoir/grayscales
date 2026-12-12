@@ -1,0 +1,48 @@
+# Rust
+target/
+**/*.rs.bk
+
+# Xcode
+xcuserdata/
+*.xcuserstate
+DerivedData/
+*.ipa
+*.dSYM/
+
+# Android and Gradle
+.gradle/
+build/
+.kotlin/
+.cxx/
+local.properties
+captures/
+*.apk
+*.aab
+jniLibs/
+
+# Signing material and secrets: never commit these
+*.p12
+*.p8
+*.cer
+*.mobileprovision
+*.jks
+*.keystore
+keystore.properties
+.env
+.env.*
+!.env.example
+
+# macOS and editors
+.DS_Store
+*.swp
+.idea/
+*.iml
+.vscode/
+
+# Local material that is not part of the app, including the plan and the
+# research behind it (leading slash: root folder only, so engine/analysis
+# stays tracked)
+/docs/
+/analysis/
+/data/
+/example/

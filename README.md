@@ -1,0 +1,125 @@
+# grayscales
+
+A drawing study app for iPad and Android. Take a reference photo, reduce it to a few clear values, lay a grid over it and draw on top.
+
+Everything runs on the device. There are no accounts and no servers.
+
+![The same picture as a colour photo, three value groups, a six-group sepia study with a labelled grid, and value outlines](assets/views.png)
+
+*Colour, three values, six values in sepia with a labelled grid, and outlines, rendered from the engine's synthetic test image.*
+
+> **Status:** early development. There is no store release, so you build it yourself. See [what has been tested](#what-has-been-tested).
+
+## Features
+
+**Value study**
+
+- View the photo in colour, in gray or grouped into values
+- Fit the groups to the photo or space them equally, and simplify the shapes
+- Move the borders between values by hand, with a histogram as a guide
+- Highlight one value, make it blink or show it alone
+- Palettes: grays, sepia, cool and hues
+- Outlines over the picture, on their own or inverted, with adjustable width
+- Brightness, contrast and saturation
+- Eyedropper that reports the colour, lightness and value group of a point
+
+**Grid**
+
+- Set columns and rows, or use square cells
+- Diagonals, cell labels, line colour, thickness and opacity
+- Focus on one cell, hide the others and step between cells
+
+**Drawing**
+
+- Brush with variable width, using pen pressure where the device reports it
+- Colour, size, opacity and eraser
+- Undo and redo, also by tapping with two or three fingers
+- Once a pen has been used, fingers no longer draw
+
+**Studies**
+
+- Start from your photo library, a file or the camera
+- Each study is saved as you work and listed in a gallery of recent studies
+- Flip the picture to check your drawing, or crop it into a new study
+- Share it as an image, or as an A4, A3 or Letter PDF with the grid cell size in centimetres
+- Full screen, and an option to keep the screen on
+
+There is no pinch zoom or panning yet.
+
+## How it is built
+
+A shared Rust engine does the image analysis, brush work and GPU rendering with [wgpu](https://wgpu.rs), using Metal on iPad and Vulkan on Android. Each platform has a thin native interface on top.
+
+| Folder | Contents |
+|---|---|
+| [`engine/`](engine/README.md) | Rust workspace shared by both apps, plus a desktop preview |
+| `app/iosApp/` | iPad app: SwiftUI, with the engine drawing into a Metal layer |
+| `app/androidApp/` | Android app: Jetpack Compose, with the engine drawing into a surface |
+
+## Building
+
+You need a recent stable [Rust](https://rustup.rs) toolchain. The steps below have only been run on macOS.
+
+```sh
+git clone https://github.com/itsAlexNoir/grayscales.git
+cd grayscales
+```
+
+### Desktop preview
+
+The quickest way to try the engine. It is a mouse-driven test harness without the full interface.
+
+```sh
+cd engine
+cargo run --release -p gs-preview -- path/to/photo.jpg
+```
+
+Leave out the path to use the built-in test image. The keyboard controls are printed when it starts.
+
+### iPad
+
+Requires Xcode and iPadOS 17 or later.
+
+```sh
+rustup target add aarch64-apple-ios
+open app/iosApp/Grayscales.xcodeproj
+```
+
+In Xcode, choose your team under **Signing & Capabilities** (change the bundle identifier if it is taken), select your iPad and press Run. Xcode builds the engine as part of the build.
+
+The iOS Simulator shows the interface but cannot draw the canvas, so use a real iPad.
+
+### Android
+
+Requires Android 10 or later on an arm64 device, the Android SDK with NDK 30.0.16248370, and a JDK such as the one bundled with Android Studio.
+
+```sh
+rustup target add aarch64-linux-android
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+cd app/androidApp
+./gradlew assembleRelease
+adb install app/build/outputs/apk/release/app-release.apk
+```
+
+Gradle builds the engine as part of the build. The release APK is signed with the debug key, which is enough for your own devices but not for a store.
+
+## Tests
+
+```sh
+cd engine
+cargo test
+```
+
+The rendering tests need a real GPU.
+
+## What has been tested
+
+- The engine has automated tests.
+- The Android app has been run in an emulator, not yet on a physical phone.
+- The iPad app has been installed on an iPad Air (3rd generation). Its newest controls have not been tried on the device.
+- Pen latency has not been measured.
+
+## Licence
+
+[MIT](LICENSE)

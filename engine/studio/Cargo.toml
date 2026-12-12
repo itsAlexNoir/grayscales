@@ -1,0 +1,12 @@
+[package]
+name = "gs-studio"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+gs-analysis = { path = "../analysis" }
+gs-brush = { path = "../brush" }
+gs-core = { path = "../core" }
+gs-render = { path = "../render" }
+lz4_flex = "0.14.2"
+wgpu = "31.0.1"

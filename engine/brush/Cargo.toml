@@ -1,0 +1,7 @@
+[package]
+name = "gs-brush"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+gs-core = { path = "../core" }
