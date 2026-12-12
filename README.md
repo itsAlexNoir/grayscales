@@ -120,18 +120,17 @@ Gradle builds the engine as part of the build. The release APK is signed with th
 ## Tests
 
 ```sh
-cd engine
-cargo test
+scripts/check.sh
 ```
 
-The rendering tests need a real GPU.
+It runs the engine's tests, including the memory, speed and brush checks, then builds and lints both apps and checks their size and translations. The rendering tests need a real GPU.
 
 ## What has been tested
 
-- The engine has automated tests.
-- The Android app has been run in an emulator, not yet on a physical phone. AR and the subject finder could not be tried there.
-- The iPad app builds and opens in the simulator. An earlier version ran on an iPad Air (3rd generation); the newest features have not been tried on the device.
-- Pen latency and memory use have not been measured.
+- The engine has automated tests, and both apps build.
+- The iPad app runs on an iPad Air (3rd generation), and the Android app on a Galaxy S24 and in an emulator. Not every feature has been tried by hand on the devices.
+- Memory on the iPad with 8 layers: about 290 MB just after opening, against a target of 300 MB. It has not been measured after a long drawing session.
+- Pen latency has not been measured.
 
 ## Privacy
 

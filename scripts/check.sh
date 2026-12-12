@@ -23,6 +23,9 @@ echo "== Android"
 (cd app/androidApp && ./gradlew -q lintRelease assembleRelease)
 
 echo "== iPad"
+# Exporting the text rewrites the string catalogs: put them back afterwards.
+cp app/iosApp/Grayscales/*.xcstrings "$out/"
+trap 'cp "$out"/*.xcstrings app/iosApp/Grayscales/' EXIT
 (
     cd app/iosApp
     xcodebuild -quiet -project Grayscales.xcodeproj -scheme Grayscales -configuration Release \

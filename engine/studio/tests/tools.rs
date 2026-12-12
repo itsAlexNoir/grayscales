@@ -157,3 +157,35 @@ fn shape_styles_colour_groups_and_backgrounds_reach_the_screen() {
     studio.set_focus_points(&mut renderer, &[], 40.0, Background::Keep);
     assert_eq!(pixel(&studio, &renderer, 50, 200), [30, 30, 30]);
 }
+
+#[test]
+fn a_removed_background_comes_back_even_after_resuming() {
+    let folder = std::env::temp_dir().join(format!("gs-background-{}", std::process::id()));
+    let photo: Vec<u8> = (0..W * H)
+        .flat_map(|i| [(i % 200) as u8, (i / W) as u8, 90, 255])
+        .collect();
+    let (device, queue) = pollster::block_on(headless()).expect("no GPU");
+    let mut studio = Studio::new(photo.clone(), W, H);
+    let mut renderer = studio.renderer(
+        device.clone(),
+        queue.clone(),
+        wgpu::TextureFormat::Rgba8Unorm,
+    );
+    studio.analyse(&mut renderer);
+    studio.keep_in(&folder).unwrap();
+
+    studio.add_focus_point(&mut renderer, [100.0, 100.0], 60.0, Background::Remove);
+    assert_ne!(studio.photo, photo);
+    assert_eq!(studio.original(), photo);
+    drop(studio);
+
+    let mut studio = Studio::resume(&folder).expect("the study was kept");
+    let mut renderer = studio.renderer(device, queue, wgpu::TextureFormat::Rgba8Unorm);
+    studio.analyse(&mut renderer);
+    assert_ne!(studio.photo, photo);
+    assert_eq!(studio.original(), photo);
+    studio.clear_background(&mut renderer);
+    assert_eq!(studio.photo, photo);
+    assert_eq!(studio.original(), photo);
+    std::fs::remove_dir_all(folder).unwrap();
+}
