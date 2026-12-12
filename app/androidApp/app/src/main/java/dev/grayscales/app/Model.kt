@@ -40,6 +40,17 @@ data class Info(
 
 data class Pick(val colour: Int, val value: Int, val group: Int)
 
+data class LayerInfo(
+    val id: Int,
+    val visible: Boolean,
+    val opacity: Float,
+    val blend: Int,
+    val clip: Boolean,
+    val locked: Boolean,
+)
+
+val brushNames = listOf("Ink", "Pencil", "Marker", "Airbrush")
+
 /** What the controls change, and the engine's document. */
 class Model(app: Application) : AndroidViewModel(app) {
     val library = Library(app)
@@ -100,7 +111,47 @@ class Model(app: Application) : AndroidViewModel(app) {
             outline.toFloat(), outlineWidth, palette.toFloat(),
             (if (shown) selected else -1).toFloat(), flag(selectMode == ISOLATE),
             selectionColour.toFloat(), brightness, contrast, saturation, flag(flip),
+            fadeReference,
         )
+    }
+
+    /** The brush in the order the engine reads it. */
+    fun brush(): FloatArray {
+        fun flag(on: Boolean) = if (on) 1f else 0f
+        return floatArrayOf(
+            brushSize, opacity, colour.toFloat(), flag(erase), kind.toFloat(), pattern.toFloat(),
+            smoothing, curve, flag(mirrorAcross), flag(mirrorDown), flag(straight),
+        )
+    }
+
+    /** Each brush keeps its own size and opacity. */
+    fun useBrush(next: Int) {
+        if (next == kind) return
+        tips[kind] = brushSize to opacity
+        brushSize = tips[next].first
+        opacity = tips[next].second
+        kind = next
+    }
+
+    private val tips = mutableListOf(14f to 1f, 10f to 1f, 40f to 0.45f, 120f to 0.8f)
+
+    /** Remembers the colour just drawn with. */
+    fun used() {
+        if (erase || recent.firstOrNull() == colour) return
+        recent = (listOf(colour) + recent.filter { it != colour }).take(8)
+    }
+
+    fun refreshLayers() {
+        val data = Engine.layers(engine) ?: return
+        val next = List(data[0]) {
+            val at = 2 + it * 6
+            LayerInfo(
+                data[at], data[at + 1] != 0, data[at + 2] / 1000f, data[at + 3],
+                data[at + 4] != 0, data[at + 5] != 0,
+            )
+        }
+        if (next != layers) layers = next
+        activeLayer = data[1]
     }
 
     fun refreshInfo() {
@@ -140,6 +191,21 @@ class Model(app: Application) : AndroidViewModel(app) {
     var opacity by mutableFloatStateOf(1f)
     var colour by mutableIntStateOf(0xcc291f)
     var erase by mutableStateOf(false)
+    var kind by mutableIntStateOf(0)
+        private set
+    var pattern by mutableIntStateOf(0)
+    var smoothing by mutableFloatStateOf(0.4f)
+    var curve by mutableFloatStateOf(1f)
+    var mirrorAcross by mutableStateOf(false)
+    var mirrorDown by mutableStateOf(false)
+    var straight by mutableStateOf(false)
+    var recent by mutableStateOf(listOf<Int>())
+    var layers by mutableStateOf(listOf<LayerInfo>())
+    var activeLayer by mutableIntStateOf(0)
+    var fadeReference by mutableFloatStateOf(0f)
+
+    /** The next photo picked goes under the drawing instead of starting a study. */
+    var replacing = false
 
     /** The engine's handle. A new one for each study. */
     var engine by mutableStateOf(start(null))
@@ -206,6 +272,13 @@ class Model(app: Application) : AndroidViewModel(app) {
             brushSize = getFloat("brushSize", brushSize)
             opacity = getFloat("opacity", opacity)
             colour = getInt("colour", colour)
+            kind = getInt("kind", kind)
+            pattern = getInt("pattern", pattern)
+            smoothing = getFloat("smoothing", smoothing)
+            curve = getFloat("curve", curve)
+            recent = getString("recent", "")!!.split(",").mapNotNull { it.toIntOrNull() }
+            getString("tips", null)?.split(",")?.mapNotNull { it.toFloatOrNull() }
+                ?.chunked(2)?.forEachIndexed { i, (size, opacity) -> tips[i] = size to opacity }
         }
     }
 
@@ -223,14 +296,35 @@ class Model(app: Application) : AndroidViewModel(app) {
             putBoolean("labels", labels).putBoolean("zoomToCell", zoomToCell)
             putBoolean("hideOthers", hideOthers).putFloat("brushSize", brushSize)
             putFloat("opacity", opacity).putInt("colour", colour)
+            putInt("kind", kind).putInt("pattern", pattern)
+            putFloat("smoothing", smoothing).putFloat("curve", curve)
+            putString("recent", recent.joinToString(","))
+            putString("tips", tips.joinToString(",") { "${it.first},${it.second}" })
         }
     }
 
     fun load(uri: Uri) {
+        val replace = replacing
+        replacing = false
         viewModelScope.launch {
             val photo = withContext(Dispatchers.Default) { decode(uri) } ?: return@launch
-            switchTo(library.newId(), photo)
+            if (replace) {
+                Engine.replaceReference(engine, photo.first, photo.second, photo.third)
+                referenceVersion++
+            } else {
+                switchTo(library.newId(), photo)
+            }
         }
+    }
+
+    /** Counts replaced photos, so that the picture is drawn again. */
+    var referenceVersion by mutableIntStateOf(0)
+        private set
+
+    /** Starts a study on white paper. */
+    fun blank() {
+        val bytes = ByteArray(2224 * 1668 * 4) { -1 }
+        switchTo(library.newId(), Triple(bytes, 2224, 1668))
     }
 
     /** An upright sRGB copy that fits 2224 x 1668 either way round, as RGBA bytes. */

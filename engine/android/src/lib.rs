@@ -4,9 +4,9 @@
 #![cfg(target_os = "android")]
 
 use gs_analysis::Measure;
-use gs_brush::Sample;
 use gs_studio::{
-    Adjust, GridKind, GridSettings, Screen, Settings, Studio, outline_of, palette_of, view_of,
+    Adjust, Blend, Brush, GridKind, GridSettings, Kind, Pattern, Props, Sample, Screen, Settings,
+    Studio, outline_of, palette_of, view_of,
 };
 use jni::JNIEnv;
 use jni::objects::{JByteArray, JDoubleArray, JFloatArray, JObject, JString};
@@ -163,7 +163,7 @@ pub extern "system" fn Java_dev_grayscales_app_Engine_detach(_: JNIEnv, _: JObje
 
 /// The values are, in order: view, groups, fitted, sigma, lightness, outline,
 /// outline width, palette, selected group, isolate, selection colour,
-/// brightness, contrast, saturation, flip.
+/// brightness, contrast, saturation, flip, reference fade.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_grayscales_app_Engine_settings<'l>(
     env: JNIEnv<'l>,
@@ -171,7 +171,7 @@ pub extern "system" fn Java_dev_grayscales_app_Engine_settings<'l>(
     handle: jlong,
     values: JFloatArray<'l>,
 ) {
-    let mut v = [0.0; 15];
+    let mut v = [0.0; 16];
     if env.get_float_array_region(&values, 0, &mut v).is_err() {
         return;
     }
@@ -191,6 +191,7 @@ pub extern "system" fn Java_dev_grayscales_app_Engine_settings<'l>(
         contrast,
         saturation,
         flip,
+        fade_reference,
     ] = v;
     let [_, r, g, b] = (color as u32).to_be_bytes();
     let new = Settings {
@@ -215,6 +216,7 @@ pub extern "system" fn Java_dev_grayscales_app_Engine_settings<'l>(
             saturation,
         },
         flip: flip != 0.0,
+        fade_reference,
     };
     // SAFETY: a live handle, or 0.
     let Some(c) = (unsafe { canvas(handle) }) else {
@@ -447,39 +449,157 @@ pub extern "system" fn Java_dev_grayscales_app_Engine_grid(
     }
 }
 
+/// The values are, in order: size, opacity, colour, erase, kind, pattern,
+/// smoothing, pressure curve, mirror across, mirror down, straight lines.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_grayscales_app_Engine_brush(
-    _: JNIEnv,
-    _: JObject,
+pub extern "system" fn Java_dev_grayscales_app_Engine_brush<'l>(
+    env: JNIEnv<'l>,
+    _: JObject<'l>,
     handle: jlong,
-    size: jfloat,
-    opacity: jfloat,
-    color: jint,
-    erase: jboolean,
+    values: JFloatArray<'l>,
 ) {
+    let mut v = [0.0; 11];
+    if env.get_float_array_region(&values, 0, &mut v).is_err() {
+        return;
+    }
+    let [size, opacity, color, erase, kind, pattern, smoothing, curve, across, down, straight] = v;
     let [_, r, g, b] = (color as u32).to_be_bytes();
+    let brush = Brush {
+        kind: Kind::of(kind as u32),
+        pattern: Pattern::of(pattern as u32),
+        size,
+        opacity,
+        color: [r, g, b],
+        smoothing,
+        curve,
+        erase: erase != 0.0,
+        mirror: [across != 0.0, down != 0.0],
+        ..Brush::default()
+    };
     // SAFETY: a live handle, or 0.
     if let Some(c) = unsafe { canvas(handle) } {
-        c.studio.set_brush(size, opacity, [r, g, b], erase != 0);
+        c.studio.set_brush(brush, straight != 0.0);
     }
 }
 
-/// Samples arrive as x, y, pressure, time in milliseconds, in surface pixels.
+/// The number of layers, the active id, then for each layer, bottom first: id,
+/// visible, opacity in thousandths, blend, clipped, locked.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_layers(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jintArray {
+    // SAFETY: a live handle, or 0.
+    let Some(c) = (unsafe { canvas(handle) }) else {
+        return std::ptr::null_mut();
+    };
+    let mut out = vec![
+        c.studio.doc.layers().len() as jint,
+        c.studio.active_layer() as jint,
+    ];
+    for layer in c.studio.doc.layers() {
+        let p = layer.props;
+        out.extend([
+            layer.id as jint,
+            p.visible as jint,
+            (p.opacity * 1000.0).round() as jint,
+            p.blend as jint,
+            p.clip as jint,
+            p.locked as jint,
+        ]);
+    }
+    int_array(&env, &out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_layerAction(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    action: jint,
+) {
+    on_screen(handle, |studio, screen| {
+        studio.layer_action(&mut screen.renderer, action as u32)
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_selectLayer(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    id: jint,
+) {
+    // SAFETY: a live handle, or 0.
+    if let Some(c) = unsafe { canvas(handle) } {
+        c.studio.select_layer(id as u32);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_layerProps(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    visible: jboolean,
+    opacity: jfloat,
+    blend: jint,
+    clip: jboolean,
+    locked: jboolean,
+) {
+    // SAFETY: a live handle, or 0.
+    if let Some(c) = unsafe { canvas(handle) } {
+        c.studio.set_layer_props(Props {
+            visible: visible != 0,
+            opacity,
+            blend: Blend::of(blend as u32),
+            clip: clip != 0,
+            locked: locked != 0,
+        });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_replaceReference<'l>(
+    env: JNIEnv<'l>,
+    _: JObject<'l>,
+    handle: jlong,
+    rgba: JByteArray<'l>,
+    width: jint,
+    height: jint,
+) {
+    let Ok(photo) = env.convert_byte_array(&rgba) else {
+        return;
+    };
+    on_screen(handle, |studio, screen| {
+        studio.replace_reference(
+            &mut screen.renderer,
+            &photo,
+            width.max(0) as u32,
+            height.max(0) as u32,
+        )
+    });
+}
+
+/// Samples arrive as x, y, pressure, tilt, time in milliseconds, in surface
+/// pixels.
 fn samples(env: &JNIEnv, data: &JDoubleArray, studio: &Studio, screen: &Screen) -> Vec<Sample> {
     let len = env.get_array_length(data).unwrap_or(0).max(0) as usize;
     let mut raw = vec![0.0; len];
     if env.get_double_array_region(data, 0, &mut raw).is_err() {
         return Vec::new();
     }
-    raw.as_chunks::<4>()
+    raw.as_chunks::<5>()
         .0
         .iter()
-        .map(|&[x, y, pressure, time_ms]| {
+        .map(|&[x, y, pressure, tilt, time_ms]| {
             let [x, y] = studio.to_canvas([x as f32, y as f32], screen.size());
             Sample {
                 x,
                 y,
                 pressure: (pressure >= 0.0).then_some(pressure as f32),
+                tilt: tilt as f32,
                 time_ms,
             }
         })
@@ -542,8 +662,43 @@ pub extern "system" fn Java_dev_grayscales_app_Engine_undo(
     redo: jboolean,
 ) {
     on_screen(handle, |studio, screen| {
-        studio.undo(&screen.renderer, redo != 0)
+        studio.undo(&mut screen.renderer, redo != 0)
     });
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_navigate(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    from_x: jfloat,
+    from_y: jfloat,
+    to_x: jfloat,
+    to_y: jfloat,
+    zoom: jfloat,
+    turn: jfloat,
+) {
+    on_screen(handle, |studio, screen| {
+        studio.navigate(screen.size(), [from_x, from_y], [to_x, to_y], zoom, turn)
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_settle(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    on_screen(handle, |studio, screen| studio.settle(screen.size()));
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_resetView(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    on_screen(handle, |studio, _| studio.reset_camera());
 }
 
 #[unsafe(no_mangle)]

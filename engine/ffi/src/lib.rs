@@ -3,9 +3,9 @@
 #[cfg(target_vendor = "apple")]
 mod apple {
     use gs_analysis::Measure;
-    use gs_brush::Sample;
     use gs_studio::{
-        Adjust, GridKind, GridSettings, Screen, Settings, Studio, outline_of, palette_of, view_of,
+        Adjust, Blend, Brush, GridKind, GridSettings, Kind, MAX_LAYERS, Pattern, Props, Sample,
+        Screen, Settings, Studio, outline_of, palette_of, view_of,
     };
     use std::ffi::{CStr, c_char, c_void};
     use std::path::Path;
@@ -21,6 +21,7 @@ mod apple {
         x: f32,
         y: f32,
         pressure: f32,
+        tilt: f32,
         time_ms: f64,
     }
 
@@ -43,6 +44,7 @@ mod apple {
         contrast: f32,
         saturation: f32,
         flip: bool,
+        fade_reference: f32,
     }
 
     #[repr(C)]
@@ -87,6 +89,31 @@ mod apple {
         g: u8,
         b: u8,
         erase: bool,
+        kind: u32,
+        pattern: u32,
+        smoothing: f32,
+        curve: f32,
+        mirror_x: bool,
+        mirror_y: bool,
+        straight: bool,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct GsLayer {
+        id: u32,
+        visible: bool,
+        opacity: f32,
+        blend: u32,
+        clip: bool,
+        locked: bool,
+    }
+
+    #[repr(C)]
+    pub struct GsLayers {
+        count: u32,
+        active: u32,
+        layers: [GsLayer; MAX_LAYERS],
     }
 
     /// # Safety
@@ -184,6 +211,7 @@ mod apple {
                 x,
                 y,
                 pressure: (s.pressure >= 0.0).then_some(s.pressure),
+                tilt: s.tilt,
                 time_ms: s.time_ms,
             })
             .collect()
@@ -230,6 +258,7 @@ mod apple {
                 saturation: s.saturation,
             },
             flip: s.flip,
+            fade_reference: s.fade_reference,
         };
         if c.studio.set_settings(new) {
             c.studio.analyse(&mut c.screen.renderer);
@@ -275,6 +304,131 @@ mod apple {
         c.studio.focus_at(x, y)
     }
 
+    /// The layers, bottom first.
+    ///
+    /// # Safety
+    /// `canvas` must be null or live, and `out` writable.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_layers(canvas: *const GsCanvas, out: *mut GsLayers) {
+        let (Some(c), Some(out)) = (unsafe { canvas.as_ref() }, unsafe { out.as_mut() }) else {
+            return;
+        };
+        let mut layers = [GsLayer::default(); MAX_LAYERS];
+        for (slot, layer) in layers.iter_mut().zip(c.studio.doc.layers()) {
+            let p = layer.props;
+            *slot = GsLayer {
+                id: layer.id,
+                visible: p.visible,
+                opacity: p.opacity,
+                blend: p.blend as u32,
+                clip: p.clip,
+                locked: p.locked,
+            };
+        }
+        *out = GsLayers {
+            count: c.studio.doc.layers().len() as u32,
+            active: c.studio.active_layer(),
+            layers,
+        };
+    }
+
+    /// # Safety
+    /// See the note above.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_layer_action(canvas: *mut GsCanvas, action: u32) {
+        if let Some(c) = unsafe { canvas.as_mut() } {
+            c.studio.layer_action(&mut c.screen.renderer, action);
+        }
+    }
+
+    /// # Safety
+    /// See the note above.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_select_layer(canvas: *mut GsCanvas, id: u32) {
+        if let Some(c) = unsafe { canvas.as_mut() } {
+            c.studio.select_layer(id);
+        }
+    }
+
+    /// Changes the looks and lock of the active layer; `layer.id` is ignored.
+    ///
+    /// # Safety
+    /// See the note above.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_layer_props(canvas: *mut GsCanvas, layer: GsLayer) {
+        if let Some(c) = unsafe { canvas.as_mut() } {
+            c.studio.set_layer_props(Props {
+                visible: layer.visible,
+                opacity: layer.opacity,
+                blend: Blend::of(layer.blend),
+                clip: layer.clip,
+                locked: layer.locked,
+            });
+        }
+    }
+
+    /// Puts another picture under the drawing.
+    ///
+    /// # Safety
+    /// See the note above; `rgba` must hold `width * height * 4` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_replace_reference(
+        canvas: *mut GsCanvas,
+        rgba: *const u8,
+        width: u32,
+        height: u32,
+    ) {
+        let Some(c) = (unsafe { canvas.as_mut() }) else {
+            return;
+        };
+        if !rgba.is_null() {
+            let len = width as usize * height as usize * 4;
+            let photo = unsafe { std::slice::from_raw_parts(rgba, len) };
+            c.studio
+                .replace_reference(&mut c.screen.renderer, photo, width, height);
+        }
+    }
+
+    /// Moves the view with two fingers, in surface pixels.
+    ///
+    /// # Safety
+    /// See the note above.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_navigate(
+        canvas: *mut GsCanvas,
+        from_x: f32,
+        from_y: f32,
+        to_x: f32,
+        to_y: f32,
+        zoom: f32,
+        turn: f32,
+    ) {
+        if let Some(c) = unsafe { canvas.as_mut() } {
+            let size = c.screen.size();
+            c.studio
+                .navigate(size, [from_x, from_y], [to_x, to_y], zoom, turn);
+        }
+    }
+
+    /// # Safety
+    /// See the note above.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_settle(canvas: *mut GsCanvas) {
+        if let Some(c) = unsafe { canvas.as_mut() } {
+            let size = c.screen.size();
+            c.studio.settle(size);
+        }
+    }
+
+    /// # Safety
+    /// See the note above.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_reset_view(canvas: *mut GsCanvas) {
+        if let Some(c) = unsafe { canvas.as_mut() } {
+            c.studio.reset_camera();
+        }
+    }
+
     /// # Safety
     /// See the note above.
     #[unsafe(no_mangle)]
@@ -298,8 +452,19 @@ mod apple {
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn gs_brush(canvas: *mut GsCanvas, b: GsBrush) {
         if let Some(c) = unsafe { canvas.as_mut() } {
-            c.studio
-                .set_brush(b.size, b.opacity, [b.r, b.g, b.b], b.erase);
+            let brush = Brush {
+                kind: Kind::of(b.kind),
+                pattern: Pattern::of(b.pattern),
+                size: b.size,
+                opacity: b.opacity,
+                color: [b.r, b.g, b.b],
+                smoothing: b.smoothing,
+                curve: b.curve,
+                erase: b.erase,
+                mirror: [b.mirror_x, b.mirror_y],
+                ..Brush::default()
+            };
+            c.studio.set_brush(brush, b.straight);
         }
     }
 
@@ -356,7 +521,7 @@ mod apple {
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn gs_undo(canvas: *mut GsCanvas, redo: bool) {
         if let Some(c) = unsafe { canvas.as_mut() } {
-            c.studio.undo(&c.screen.renderer, redo);
+            c.studio.undo(&mut c.screen.renderer, redo);
         }
     }
 

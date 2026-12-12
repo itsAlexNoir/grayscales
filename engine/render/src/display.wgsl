@@ -21,7 +21,8 @@ struct Frame {
     grid_style: vec4f,
     // left, top, right, bottom of the focused cell, in canvas pixels
     focus: vec4f,
-    // x = how far the rest is faded out (0: nothing focused)
+    // x = how far the rest is faded out (0: nothing focused),
+    // yz = cosine and sine of the canvas rotation
     focus_style: vec4f,
     // brightness, contrast, saturation
     adjust: vec4f,
@@ -29,12 +30,18 @@ struct Frame {
     select: vec4f,
     select_color: vec4f,
     palette: array<vec4f, 12>,
+    // x = opacity, y = blend (0 normal, 1 multiply, 2 screen, 3 overlay),
+    // z = clipped to the layer below, w = visible; bottom layer first
+    layers: array<vec4f, 8>,
+    // x = number of layers, y = the layer being drawn on,
+    // z = how far the reference fades to white
+    layer_info: vec4f,
 }
 
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(1) var photo: texture_2d<f32>;
 @group(0) @binding(2) var values: texture_2d<f32>;
-@group(0) @binding(3) var paint: texture_2d<f32>;
+@group(0) @binding(3) var paint: texture_2d_array<f32>;
 @group(0) @binding(4) var stroke: texture_2d<f32>;
 @group(0) @binding(5) var predicted: texture_2d<f32>;
 @group(0) @binding(6) var smooth_sampler: sampler;
@@ -147,6 +154,7 @@ fn label_char(i: u32, column: u32, row: u32, letters: u32, digits: u32) -> u32 {
 }
 
 // The label in the top-left corner of the cell: 0 none, 1 backing, 2 text.
+// `screen` is the pixel's offset from the canvas origin, before rotation.
 fn label_at(p: vec2f, screen: vec2f) -> u32 {
     let unit = f.grid_style.w;
     let x = cell_of(p.x, f.grid.x, f.grid.z);
@@ -176,7 +184,7 @@ fn label_at(p: vec2f, screen: vec2f) -> u32 {
         return 0u;
     }
     let left = select(x.y, f.canvas.x - next.x, f.misc.y > 0.5);
-    let at = floor((screen - (f.view.xy + vec2f(left, y.y) * f.view.z + 3.0)) / unit);
+    let at = floor((screen - (vec2f(left, y.y) * f.view.z + 3.0)) / unit);
     if any(at < vec2f(0.0)) || any(at >= size) {
         return 0u;
     }
@@ -193,9 +201,59 @@ fn label_at(p: vec2f, screen: vec2f) -> u32 {
     return 1u + ((bits >> bit) & 1u);
 }
 
+fn blended(mode: f32, under: vec3f, ink: vec3f) -> vec3f {
+    if mode < 0.5 {
+        return ink;
+    }
+    if mode < 1.5 {
+        return under * ink;
+    }
+    if mode < 2.5 {
+        return under + ink - under * ink;
+    }
+    let dark = 2.0 * under * ink;
+    let light = 1.0 - 2.0 * (1.0 - under) * (1.0 - ink);
+    return select(light, dark, under <= vec3f(0.5));
+}
+
+// The layers of paint over the reference, the stroke in progress among them.
+fn drawing_over(under: vec3f, px: vec2i) -> vec3f {
+    let cover = max(textureLoad(stroke, px, 0).r, textureLoad(predicted, px, 0).r);
+    let a = cover * f.brush.a;
+    var colour = under;
+    // The paint that layers above are clipped to.
+    var clip_to = 0.0;
+    for (var i = 0; i < i32(f.layer_info.x); i++) {
+        let layer = f.layers[i];
+        var ink = textureLoad(paint, px, i, 0);
+        if i == i32(f.layer_info.y) {
+            if f.misc.x > 0.5 {
+                ink = ink * (1.0 - a);
+            } else {
+                ink = vec4f(f.brush.rgb * a, a) + ink * (1.0 - a);
+            }
+        }
+        if layer.z < 0.5 {
+            clip_to = ink.a * layer.w;
+        } else {
+            ink = ink * clip_to;
+        }
+        if layer.w > 0.5 && ink.a > 0.0 {
+            let mixed = blended(layer.y, colour, ink.rgb / ink.a);
+            colour = mix(colour, mixed, ink.a * layer.x);
+        }
+    }
+    return colour;
+}
+
 @fragment
 fn show(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-    var p = (pos.xy - f.view.xy) / f.view.z;
+    let offset = pos.xy - f.view.xy;
+    let turned = vec2f(
+        f.focus_style.y * offset.x + f.focus_style.z * offset.y,
+        f.focus_style.y * offset.y - f.focus_style.z * offset.x,
+    );
+    var p = turned / f.view.z;
     if f.misc.y > 0.5 {
         p.x = f.canvas.x - p.x;
     }
@@ -222,10 +280,11 @@ fn show(@builtin(position) pos: vec4f) -> @location(0) vec4f {
             base = vec3f(40.0, 120.0, 255.0) / 255.0;
         }
     }
+    base = mix(base, vec3f(1.0), f.layer_info.z);
     if f.grid_style.z > 0.5 {
         base = mix(base, f.grid_color.rgb, grid_cover(p) * f.grid_color.a);
         if f.grid_style.w > 0.0 {
-            let label = label_at(p, pos.xy);
+            let label = label_at(p, turned);
             if label == 1u {
                 base = base * 0.35;
             } else if label == 2u {
@@ -238,13 +297,5 @@ fn show(@builtin(position) pos: vec4f) -> @location(0) vec4f {
         base = mix(base, vec3f(0.1), f.focus_style.x);
     }
 
-    var ink = textureLoad(paint, px, 0);
-    let cover = max(textureLoad(stroke, px, 0).r, textureLoad(predicted, px, 0).r);
-    let a = cover * f.brush.a;
-    if f.misc.x > 0.5 {
-        ink = ink * (1.0 - a);
-    } else {
-        ink = vec4f(f.brush.rgb * a, a) + ink * (1.0 - a);
-    }
-    return vec4f(ink.rgb + base * (1.0 - ink.a), 1.0);
+    return vec4f(drawing_over(base, px), 1.0);
 }

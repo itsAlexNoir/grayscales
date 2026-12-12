@@ -4,7 +4,7 @@
     <application
         android:icon="@mipmap/ic_launcher"
         android:label="Grayscales"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Theme.Grayscales">
         <!-- Rotating must not restart the activity, which would drop the surface mid-study. -->
         <activity
             android:name=".MainActivity"

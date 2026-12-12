@@ -130,14 +130,20 @@ struct AdjustPanel: View {
                 model.contrast = 1
                 model.saturation = 1
             }
+            Section("Tracing") {
+                LabeledContent("Fade the photo") {
+                    Slider(value: $model.fadeReference, in: 0...1)
+                }
+            }
         }
-        .frame(minWidth: 340, minHeight: 280)
+        .frame(minWidth: 340, minHeight: 360)
     }
 }
 
 /// What the eyedropper is over.
 struct PickCard: View {
     let pick: Model.Pick
+    let draw: () -> Void
 
     var body: some View {
         let colour = UIColor(
@@ -152,10 +158,110 @@ struct PickCard: View {
                 Text(String(format: "#%02X%02X%02X  RGB %d %d %d", pick.r, pick.g, pick.b,
                             pick.r, pick.g, pick.b))
                 Text("HSB \(Int(h * 360))° \(Int(s * 100))% \(Int(b * 100))%")
+                Button("Draw with this colour", action: draw).buttonStyle(.bordered)
             }
             .font(.callout.monospacedDigit())
         }
         .padding(10)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+
+struct BrushPanel: View {
+    static let names = ["Ink", "Pencil", "Marker", "Airbrush"]
+    @ObservedObject var model: Model
+
+    var body: some View {
+        Form {
+            Picker("Brush", selection: $model.kind) {
+                ForEach(0..<4) { Text(Self.names[$0]).tag(UInt32($0)) }
+            }
+            .pickerStyle(.segmented)
+            Picker("Line", selection: $model.pattern) {
+                Text("Solid").tag(UInt32(0))
+                Text("Dashed").tag(UInt32(1))
+                Text("Dotted").tag(UInt32(2))
+            }
+            .pickerStyle(.segmented)
+            LabeledContent("Smoothing") { Slider(value: $model.smoothing, in: 0...0.9) }
+            // Lower reaches full width with a lighter press.
+            LabeledContent("Pressure firmness") { Slider(value: $model.curve, in: 0.4...2.5) }
+            Toggle("Straight lines", isOn: $model.straight)
+            Section("Symmetry") {
+                Toggle("Mirror left and right", isOn: $model.mirrorAcross)
+                Toggle("Mirror top and bottom", isOn: $model.mirrorDown)
+            }
+        }
+        .frame(minWidth: 380, minHeight: 480)
+    }
+}
+
+/// The drawing's layers, top one first.
+struct LayersPanel: View {
+    @ObservedObject var model: Model
+
+    private var index: Int? { model.layers.firstIndex { $0.id == model.activeLayer } }
+
+    private func change(_ edit: (inout Model.Layer) -> Void) {
+        guard let index else { return }
+        var layer = model.layers[index]
+        edit(&layer)
+        model.layers[index] = layer
+        model.canvas?.setLayer(layer)
+    }
+
+    private func binding<T>(_ path: WritableKeyPath<Model.Layer, T>, _ fallback: T) -> Binding<T> {
+        Binding(
+            get: { index.map { model.layers[$0][keyPath: path] } ?? fallback },
+            set: { value in change { $0[keyPath: path] = value } })
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(Array(model.layers.enumerated().reversed()), id: \.element.id) { i, layer in
+                    Button { model.canvas?.selectLayer(layer.id) } label: {
+                        HStack {
+                            Text("Layer \(i + 1)")
+                            Spacer()
+                            if layer.locked { Image(systemName: "lock") }
+                            if layer.clip { Image(systemName: "arrow.turn.left.down") }
+                            if !layer.visible { Image(systemName: "eye.slash") }
+                            if layer.id == model.activeLayer { Image(systemName: "checkmark") }
+                        }
+                    }
+                }
+            }
+            Section {
+                HStack(spacing: 20) {
+                    action("plus", "Add layer", 0)
+                    action("plus.square.on.square", "Duplicate", 1)
+                    action("arrow.up", "Move up", 3)
+                    action("arrow.down", "Move down", 4)
+                    action("arrow.down.to.line", "Merge down", 5)
+                    action("trash", "Delete layer", 2)
+                }
+                .buttonStyle(.borderless)
+            }
+            Section("Selected layer") {
+                Toggle("Visible", isOn: binding(\.visible, true))
+                Toggle("Locked", isOn: binding(\.locked, false))
+                Toggle("Clip to the layer below", isOn: binding(\.clip, false))
+                Picker("Blend", selection: binding(\.blend, 0)) {
+                    Text("Normal").tag(UInt32(0))
+                    Text("Multiply").tag(UInt32(1))
+                    Text("Screen").tag(UInt32(2))
+                    Text("Overlay").tag(UInt32(3))
+                }
+                LabeledContent("Opacity") { Slider(value: binding(\.opacity, 1), in: 0...1) }
+            }
+        }
+        .frame(minWidth: 380, minHeight: 620)
+    }
+
+    private func action(_ icon: String, _ label: String, _ number: UInt32) -> some View {
+        Button { model.canvas?.layerAction(number) } label: { Image(systemName: icon) }
+            .accessibilityLabel(label)
     }
 }

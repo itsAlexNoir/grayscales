@@ -4,8 +4,10 @@
 //! the committed paint, plus the coverage of the stroke in progress.
 
 pub use gs_analysis::Adjust;
+pub use gs_core::{Blend, Props};
 use gs_analysis::Measure;
-use gs_core::{Layer, TILE, TILE_BYTES, TileKey};
+pub use gs_brush::{Stamp, Tip};
+use gs_core::{Layer, MAX_LAYERS, TILE, TILE_BYTES, TileKey};
 
 const VALUE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 const COLOUR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -77,6 +79,15 @@ pub struct Look<'a> {
     pub outline_width: f32,
     /// Mirror the picture left to right.
     pub flip: bool,
+    /// Turn of the canvas about its top-left corner, in radians, clockwise on
+    /// screen.
+    pub rotation: f32,
+    /// How each layer of paint is shown, bottom first. Empty: all as they are.
+    pub layers: &'a [Props],
+    /// The layer the stroke in progress belongs to.
+    pub active: usize,
+    /// How far the reference fades to white, 0 to 1.
+    pub fade_reference: f32,
 }
 
 /// What to show. Everything here is cheap to change.
@@ -112,6 +123,8 @@ struct FrameUniform {
     select: [f32; 4],
     select_color: [f32; 4],
     palette: [[f32; 4]; MAX_COLOURS],
+    layers: [[f32; 4]; MAX_LAYERS],
+    layer_info: [f32; 4],
 }
 
 struct Values {
@@ -132,6 +145,9 @@ pub struct Renderer {
     value_pipeline: wgpu::RenderPipeline,
     blur_pipeline: wgpu::RenderPipeline,
     stamp_pipeline: wgpu::RenderPipeline,
+    /// For brushes whose overlapping stamps add up.
+    build_pipeline: wgpu::RenderPipeline,
+    paint_layers: u32,
     display_pipeline: wgpu::RenderPipeline,
     display_shader: wgpu::ShaderModule,
     output: wgpu::TextureFormat,
@@ -158,6 +174,25 @@ fn texture(
         usage,
         view_formats: &[],
         texture_binding_view_dimension: None,
+    })
+}
+
+/// One slice for each layer of paint.
+fn paint_texture(device: &wgpu::Device, width: u32, height: u32, layers: u32) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("paint"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: layers,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: COLOUR_FORMAT,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2Array),
     })
 }
 
@@ -283,25 +318,35 @@ impl Renderer {
             dst_factor: wgpu::BlendFactor::One,
             operation: wgpu::BlendOperation::Max,
         };
-        let stamp_pipeline = pipeline(
-            &device,
-            PipelineSpec {
-                module: &stamps,
-                vertex: "corner",
-                fragment: "cover",
-                format: VALUE_FORMAT,
-                blend: Some(wgpu::BlendState {
-                    color: max,
-                    alpha: max,
-                }),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: 12,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3],
-                })],
-                strip: true,
-            },
-        );
+        // New coverage fills part of what is left.
+        let add = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::OneMinusSrc,
+            operation: wgpu::BlendOperation::Add,
+        };
+        let stamping = |component| {
+            pipeline(
+                &device,
+                PipelineSpec {
+                    module: &stamps,
+                    vertex: "corner",
+                    fragment: "cover",
+                    format: VALUE_FORMAT,
+                    blend: Some(wgpu::BlendState {
+                        color: component,
+                        alpha: component,
+                    }),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: 16,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x4],
+                    })],
+                    strip: true,
+                },
+            )
+        };
+        let stamp_pipeline = stamping(max);
+        let build_pipeline = stamping(add);
 
         let photo = texture(&device, width, height, COLOUR_FORMAT);
         queue.write_texture(
@@ -315,11 +360,6 @@ impl Renderer {
             extent(width, height),
         );
         let canvas_buffer = uniform(&device, 16);
-        queue.write_buffer(
-            &canvas_buffer,
-            0,
-            bytemuck::cast_slice(&[width as f32, height as f32, 0.0, 0.0]),
-        );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
@@ -330,7 +370,9 @@ impl Renderer {
             targets: std::array::from_fn(|_| texture(&device, width, height, VALUE_FORMAT)),
         };
         let renderer = Renderer {
-            paint: texture(&device, width, height, COLOUR_FORMAT),
+            paint: paint_texture(&device, width, height, 1),
+            paint_layers: 1,
+            build_pipeline,
             stroke: texture(&device, width, height, VALUE_FORMAT),
             predicted: texture(&device, width, height, VALUE_FORMAT),
             frame_buffer: uniform(&device, size_of::<FrameUniform>()),
@@ -438,8 +480,36 @@ impl Renderer {
         self.queue.submit([encoder.finish()]);
     }
 
-    /// Copies committed paint to the GPU for the given tiles.
-    pub fn upload_paint(&self, layer: &Layer, keys: &[TileKey]) {
+    /// Sends all the paint again, as when layers come, go or change order.
+    pub fn set_layers(&mut self, layers: &[Layer]) {
+        self.paint_layers = layers.len().clamp(1, MAX_LAYERS) as u32;
+        // A new texture starts empty.
+        self.paint = paint_texture(&self.device, self.width, self.height, self.paint_layers);
+        for (index, layer) in layers.iter().enumerate() {
+            self.upload_paint(index, layer, &layer.keys());
+        }
+    }
+
+    /// Replaces the photo with another of the same size. Call `analyse` after.
+    pub fn set_photo(&self, photo_rgba: &[u8]) {
+        assert_eq!(photo_rgba.len(), (self.width * self.height * 4) as usize);
+        self.queue.write_texture(
+            self.photo.as_image_copy(),
+            photo_rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(self.width * 4),
+                rows_per_image: None,
+            },
+            extent(self.width, self.height),
+        );
+    }
+
+    /// Copies committed paint to the GPU for the given tiles of one layer.
+    pub fn upload_paint(&self, index: usize, layer: &Layer, keys: &[TileKey]) {
+        if index >= self.paint_layers as usize {
+            return;
+        }
         let blank = vec![0; TILE_BYTES];
         let t = TILE as u32;
         for &(tx, ty) in keys {
@@ -448,7 +518,11 @@ impl Renderer {
                 continue;
             }
             let mut to = self.paint.as_image_copy();
-            to.origin = wgpu::Origin3d { x, y, z: 0 };
+            to.origin = wgpu::Origin3d {
+                x,
+                y,
+                z: index as u32,
+            };
             self.queue.write_texture(
                 to,
                 layer.tile((tx, ty)).map_or(&blank[..], |tile| &tile.0),
@@ -462,36 +536,57 @@ impl Renderer {
         }
     }
 
-    /// Draws more of the stroke in progress. Each stamp is x, y, radius.
-    pub fn add_stamps(&self, stamps: &[[f32; 3]]) {
+    /// Draws more of the stroke in progress.
+    pub fn add_stamps(&self, stamps: &[Stamp], tip: Tip) {
         if !stamps.is_empty() {
-            self.draw_stamps(&self.stroke, stamps, wgpu::LoadOp::Load);
+            self.draw_stamps(&self.stroke, stamps, tip, wgpu::LoadOp::Load);
         }
     }
 
     /// Replaces the guess at where the stroke goes next. Empty removes it.
-    pub fn set_predicted(&self, stamps: &[[f32; 3]]) {
+    pub fn set_predicted(&self, stamps: &[Stamp], tip: Tip) {
         let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
-        self.draw_stamps(&self.predicted, stamps, clear);
+        self.draw_stamps(&self.predicted, stamps, tip, clear);
     }
 
     fn draw_stamps(
         &self,
         target: &wgpu::Texture,
-        stamps: &[[f32; 3]],
+        stamps: &[Stamp],
+        tip: Tip,
         load: wgpu::LoadOp<wgpu::Color>,
     ) {
+        // Queued writes land before the next submission, which is this one.
+        self.queue.write_buffer(
+            &self.canvas_buffer,
+            0,
+            bytemuck::cast_slice(&[
+                self.width as f32,
+                self.height as f32,
+                tip.hardness,
+                tip.grain,
+            ]),
+        );
+        let data: Vec<[f32; 4]> = stamps
+            .iter()
+            .map(|s| [s.x, s.y, s.radius, s.alpha])
+            .collect();
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
-            size: size_of_val(stamps).max(12) as u64,
+            size: size_of_val(&data[..]).max(16) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         self.queue
-            .write_buffer(&buffer, 0, bytemuck::cast_slice(stamps));
+            .write_buffer(&buffer, 0, bytemuck::cast_slice(&data));
+        let chosen = if tip.build {
+            &self.build_pipeline
+        } else {
+            &self.stamp_pipeline
+        };
         let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
-            layout: &self.stamp_pipeline.get_bind_group_layout(0),
+            layout: &chosen.get_bind_group_layout(0),
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
                 resource: self.canvas_buffer.as_entire_binding(),
@@ -501,7 +596,7 @@ impl Renderer {
         {
             let target = view(target);
             let mut pass = begin_pass(&mut encoder, &target, load);
-            pass.set_pipeline(&self.stamp_pipeline);
+            pass.set_pipeline(chosen);
             pass.set_bind_group(0, &bind, &[]);
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..4, 0..stamps.len() as u32);
@@ -511,7 +606,12 @@ impl Renderer {
 
     /// Call once a stroke has been committed to the document, or dropped.
     pub fn clear_stroke(&self) {
-        self.set_predicted(&[]);
+        let plain = Tip {
+            hardness: 1.0,
+            grain: 0.0,
+            build: false,
+        };
+        self.set_predicted(&[], plain);
         let mut encoder = self.device.create_command_encoder(&Default::default());
         begin_pass(
             &mut encoder,
@@ -569,7 +669,24 @@ impl Renderer {
             Some(s) => (1.0, s.group, s.color),
             None => (0.0, 0, [0; 3]),
         };
+        let mut layers = [[0.0; 4]; MAX_LAYERS];
+        for (i, slot) in layers.iter_mut().enumerate() {
+            let p = look.layers.get(i).copied().unwrap_or_default();
+            *slot = [
+                p.opacity,
+                p.blend as u8 as f32,
+                p.clip as u8 as f32,
+                p.visible as u8 as f32,
+            ];
+        }
         let data = FrameUniform {
+            layers,
+            layer_info: [
+                self.paint_layers as f32,
+                look.active as f32,
+                look.fade_reference,
+                0.0,
+            ],
             view: [
                 frame.origin[0],
                 frame.origin[1],
@@ -620,7 +737,7 @@ impl Renderer {
                 grid.label_size,
             ],
             focus: focus.rect,
-            focus_style: [focus.fade, 0.0, 0.0, 0.0],
+            focus_style: [focus.fade, look.rotation.cos(), look.rotation.sin(), 0.0],
             adjust: [
                 look.adjust.brightness,
                 look.adjust.contrast,
@@ -634,13 +751,15 @@ impl Renderer {
         self.queue
             .write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&data));
         let textures = [
-            &self.photo,
-            &self.values.targets[0],
-            &self.paint,
-            &self.stroke,
-            &self.predicted,
-        ]
-        .map(view);
+            view(&self.photo),
+            view(&self.values.targets[0]),
+            self.paint.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2Array),
+                ..Default::default()
+            }),
+            view(&self.stroke),
+            view(&self.predicted),
+        ];
         let mut entries = vec![wgpu::BindGroupEntry {
             binding: 0,
             resource: self.frame_buffer.as_entire_binding(),

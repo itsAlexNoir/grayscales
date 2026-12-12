@@ -18,6 +18,15 @@ final class Model: ObservableObject {
         var histogram: [Int] = []
     }
 
+    struct Layer: Equatable, Identifiable {
+        var id: UInt32
+        var visible: Bool
+        var opacity: Double
+        var blend: UInt32
+        var clip: Bool
+        var locked: Bool
+    }
+
     struct Pick: Equatable {
         var r, g, b: Int
         var value, group: Int
@@ -70,6 +79,27 @@ final class Model: ObservableObject {
     @Published var opacity = 1.0
     @Published var colour = Color(red: 0.8, green: 0.16, blue: 0.12)
     @Published var erase = false
+    /// 0 ink, 1 pencil, 2 marker, 3 airbrush; each keeps its own size and opacity.
+    @Published var kind: UInt32 = 0 {
+        didSet {
+            guard kind != oldValue else { return }
+            tips[Int(oldValue)] = [brushSize, opacity]
+            (brushSize, opacity) = (tips[Int(kind)][0], tips[Int(kind)][1])
+        }
+    }
+    private var tips: [[Double]] = [[14, 1], [10, 1], [40, 0.45], [120, 0.8]]
+    @Published var pattern: UInt32 = 0
+    @Published var smoothing = 0.4
+    @Published var curve = 1.0
+    @Published var mirrorAcross = false
+    @Published var mirrorDown = false
+    @Published var straight = false
+    /// Colours drawn with, newest first, as 0xRRGGBB.
+    @Published var recent: [Int] = []
+    /// The drawing's layers, bottom first, as the engine has them.
+    @Published var layers: [Layer] = []
+    @Published var activeLayer: UInt32 = 0
+    @Published var fadeReference = 0.0
     @Published var study = Study(id: Library.recent().first ?? Library.newID()) {
         didSet { focus = .off }
     }
@@ -114,6 +144,18 @@ final class Model: ObservableObject {
         hideOthers = flag("hideOthers") ?? hideOthers
         brushSize = number("brushSize") ?? brushSize
         opacity = number("opacity") ?? opacity
+        tips = d.object(forKey: "tips") as? [[Double]] ?? tips
+        // Set together with the saved size and opacity, which are this brush's.
+        let saved = int("kind").map { UInt32($0) } ?? 0
+        if saved != 0 {
+            let current = (brushSize, opacity)
+            kind = saved
+            (brushSize, opacity) = current
+        }
+        pattern = int("pattern").map { UInt32($0) } ?? pattern
+        smoothing = number("smoothing") ?? smoothing
+        curve = number("curve") ?? curve
+        recent = d.object(forKey: "recent") as? [Int] ?? recent
         self.colour = colour("colour") ?? self.colour
     }
 
@@ -153,7 +195,8 @@ final class Model: ObservableObject {
             "gridColour": rgb(gridColour), "gridOpacity": gridOpacity, "gridWidth": gridWidth,
             "diagonals": diagonals, "labels": labels, "zoomToCell": zoomToCell,
             "hideOthers": hideOthers, "brushSize": brushSize, "opacity": opacity,
-            "colour": rgb(colour),
+            "colour": rgb(colour), "kind": Int(kind), "tips": tips,
+            "pattern": Int(pattern), "smoothing": smoothing, "curve": curve, "recent": recent,
         ]
         for (key, value) in values { UserDefaults.standard.set(value, forKey: key) }
     }
@@ -167,7 +210,8 @@ final class Model: ObservableObject {
             palette: palette, selected: Int32(shown ? selected : -1),
             isolate: selectMode == .isolate, r: c.0, g: c.1, b: c.2,
             brightness: Float(brightness), contrast: Float(contrast),
-            saturation: Float(saturation), flip: flip)
+            saturation: Float(saturation), flip: flip,
+            fade_reference: Float(fadeReference))
     }
 
     /// Singles out a value group, or lets it go.
@@ -189,7 +233,18 @@ final class Model: ObservableObject {
         let c = Self.bytes(colour)
         return GsBrush(
             size: Float(brushSize), opacity: Float(opacity),
-            r: c.0, g: c.1, b: c.2, erase: erase)
+            r: c.0, g: c.1, b: c.2, erase: erase, kind: kind, pattern: pattern,
+            smoothing: Float(smoothing), curve: Float(curve), mirror_x: mirrorAcross,
+            mirror_y: mirrorDown, straight: straight)
+    }
+
+    /// Remembers the colour just drawn with.
+    func used() {
+        guard !erase else { return }
+        let c = Self.bytes(colour)
+        let value = Int(c.0) << 16 | Int(c.1) << 8 | Int(c.2)
+        if recent.first == value { return }
+        recent = Array(([value] + recent.filter { $0 != value }).prefix(8))
     }
 
     private static func bytes(_ colour: Color) -> (UInt8, UInt8, UInt8) {
@@ -214,6 +269,17 @@ struct Photo: Equatable {
     let rgba: [UInt8]
 
     static func == (a: Photo, b: Photo) -> Bool { a.id == b.id }
+
+    private init(width: Int, height: Int, rgba: [UInt8]) {
+        self.width = width
+        self.height = height
+        self.rgba = rgba
+    }
+
+    /// White paper the size of the iPad Air's screen.
+    static var blank: Photo? {
+        Photo(width: 2224, height: 1668, rgba: [UInt8](repeating: 255, count: 2224 * 1668 * 4))
+    }
 
     /// Scaled down to fit the iPad Air's screen, in either orientation.
     init?(data: Data) {

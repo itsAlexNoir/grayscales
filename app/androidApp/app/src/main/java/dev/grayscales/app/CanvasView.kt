@@ -7,7 +7,9 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.ViewConfiguration
 import androidx.input.motionprediction.MotionEventPredictor
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.hypot
 
 /** The drawing surface: the engine draws into it, and it reads touches. */
@@ -37,6 +39,11 @@ class CanvasView(context: Context, private val model: Model) :
     private var downY = 0f
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
 
+    /** Set while two fingers move the view. */
+    private var navigating = false
+    /** Where the two fingers were: centre x and y, distance apart, angle. */
+    private var pinch: FloatArray? = null
+
     init {
         holder.addCallback(this)
     }
@@ -48,12 +55,13 @@ class CanvasView(context: Context, private val model: Model) :
             Engine.setCrop(engine, false, 0f, 0f, 0f, 0f)
         }
         model.run {
+            referenceVersion  // Read, so that a new photo redraws.
             Engine.settings(this@CanvasView.engine, settings())
             Engine.grid(
                 this@CanvasView.engine, gridKind, columns, rows, squares, gridColor, gridOpacity,
                 gridWidth, diagonals, labels, zoomToCell, hideOthers,
             )
-            Engine.brush(this@CanvasView.engine, brushSize, opacity, colour, erase)
+            Engine.brush(this@CanvasView.engine, brush())
             if (focus == Focus.OFF) Engine.clearFocus(this@CanvasView.engine)
         }
         if (attached != model.generation) {
@@ -62,7 +70,10 @@ class CanvasView(context: Context, private val model: Model) :
         }
         Engine.render(engine)
         // Compose state must not change while it is being read.
-        post { model.refreshInfo() }
+        post {
+            model.refreshInfo()
+            model.refreshLayers()
+        }
     }
 
     fun setCut(index: Int, value: Int) {
@@ -87,14 +98,76 @@ class CanvasView(context: Context, private val model: Model) :
         model.hasCrop = abs(event.x - cropX) > 40 && abs(event.y - cropY) > 40
     }
 
+    fun layerAction(action: Int) {
+        if (drawing != -1) return
+        Engine.layerAction(engine, action)
+        model.refreshLayers()
+        Engine.render(engine)
+    }
+
+    fun selectLayer(id: Int) {
+        Engine.selectLayer(engine, id)
+        model.refreshLayers()
+        Engine.render(engine)
+    }
+
+    /** Changes the active layer. */
+    fun setLayer(layer: LayerInfo) {
+        layer.run {
+            Engine.layerProps(this@CanvasView.engine, visible, opacity, blend, clip, locked)
+        }
+        model.refreshLayers()
+        Engine.render(engine)
+    }
+
     fun undo(redo: Boolean) {
         Engine.undo(engine, redo)
+        model.refreshLayers()
         Engine.render(engine)
     }
 
     fun focusStep(forward: Boolean) {
         if (drawing != -1) return
         Engine.focusStep(engine, forward)
+        Engine.render(engine)
+    }
+
+    fun resetView() {
+        Engine.resetView(engine)
+        Engine.render(engine)
+    }
+
+    /** The first two fingers as centre, spread and angle, leaving out any pen. */
+    private fun fingerPair(event: MotionEvent, lifting: Int = -1): FloatArray? {
+        val on = (0 until event.pointerCount).filter {
+            it != lifting && event.getToolType(it) != MotionEvent.TOOL_TYPE_STYLUS
+        }
+        if (on.size < 2) return null
+        val (a, b) = on
+        val dx = event.getX(b) - event.getX(a)
+        val dy = event.getY(b) - event.getY(a)
+        return floatArrayOf(
+            (event.getX(a) + event.getX(b)) / 2, (event.getY(a) + event.getY(b)) / 2,
+            hypot(dx, dy), atan2(dy, dx),
+        )
+    }
+
+    private fun navigate(event: MotionEvent) {
+        val from = pinch ?: return
+        val to = fingerPair(event) ?: return
+        // Small jitters must not turn a two-finger tap into a move.
+        if (!navigating) {
+            val travel = hypot(to[0] - from[0], to[1] - from[1]) + abs(to[2] - from[2])
+            if (travel < slop) return
+            navigating = true
+            moved = true
+        }
+        var turn = to[3] - from[3]
+        if (turn > PI) turn -= (2 * PI).toFloat()
+        if (turn < -PI) turn += (2 * PI).toFloat()
+        val zoom = if (from[2] > 1f) to[2] / from[2] else 1f
+        Engine.navigate(engine, from[0], from[1], to[0], to[1], zoom, turn)
+        pinch = to
         Engine.render(engine)
     }
 
@@ -121,15 +194,19 @@ class CanvasView(context: Context, private val model: Model) :
 
     private fun MotionEvent.samples(index: Int): DoubleArray {
         val pen = getToolType(index) == MotionEvent.TOOL_TYPE_STYLUS
-        val out = DoubleArray((historySize + 1) * 4)
+        val out = DoubleArray((historySize + 1) * 5)
         // Every sample the hardware took, not just one per screen refresh.
         for (i in 0..historySize) {
             val now = i == historySize
-            out[i * 4] = (if (now) getX(index) else getHistoricalX(index, i)).toDouble()
-            out[i * 4 + 1] = (if (now) getY(index) else getHistoricalY(index, i)).toDouble()
+            out[i * 5] = (if (now) getX(index) else getHistoricalX(index, i)).toDouble()
+            out[i * 5 + 1] = (if (now) getY(index) else getHistoricalY(index, i)).toDouble()
             val pressure = if (now) getPressure(index) else getHistoricalPressure(index, i)
-            out[i * 4 + 2] = if (pen) pressure.coerceIn(0f, 1f).toDouble() else -1.0
-            out[i * 4 + 3] = (if (now) eventTime else getHistoricalEventTime(i)).toDouble()
+            out[i * 5 + 2] = if (pen) pressure.coerceIn(0f, 1f).toDouble() else -1.0
+            // 0 upright to 1 flat.
+            val lean = if (now) getAxisValue(MotionEvent.AXIS_TILT, index)
+            else getHistoricalAxisValue(MotionEvent.AXIS_TILT, index, i)
+            out[i * 5 + 3] = if (pen) (lean / (PI / 2)).coerceIn(0.0, 1.0) else 0.0
+            out[i * 5 + 4] = (if (now) eventTime else getHistoricalEventTime(i)).toDouble()
         }
         return out
     }
@@ -149,6 +226,41 @@ class CanvasView(context: Context, private val model: Model) :
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        val action = event.actionMasked
+        val lifting = action == MotionEvent.ACTION_POINTER_UP
+        if (action == MotionEvent.ACTION_DOWN) {
+            navigating = false
+            pinch = null
+        }
+        // A pen at work keeps the view still, whatever the palm does.
+        val penDrawing = drawing != -1 &&
+            event.findPointerIndex(drawing).let { it >= 0 && event.getToolType(it) == MotionEvent.TOOL_TYPE_STYLUS }
+        if (!penDrawing) {
+            if (action == MotionEvent.ACTION_POINTER_DOWN || lifting) {
+                pinch = fingerPair(event, if (lifting) event.actionIndex else -1)
+                // A second finger soon after the first means moving, not drawing.
+                if (pinch != null && !moved) cancel()
+            }
+            if (action == MotionEvent.ACTION_MOVE && pinch != null && drawing == -1) {
+                if (model.tool == Tool.CROP) Engine.setCrop(engine, false, 0f, 0f, 0f, 0f)
+                navigate(event)
+                return true
+            }
+        }
+        if (action == MotionEvent.ACTION_UP && navigating) {
+            Engine.settle(engine)
+            Engine.render(engine)
+            return true
+        }
+        // A pen arriving ends any pinch: a palm may have started one.
+        if ((action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) &&
+            event.getToolType(event.actionIndex) == MotionEvent.TOOL_TYPE_STYLUS
+        ) {
+            navigating = false
+            pinch = null
+        }
+        // Until every finger has lifted, the rest of a pinch does nothing.
+        if (navigating) return true
         if (model.tool != Tool.DRAW) {
             val starting = event.actionMasked == MotionEvent.ACTION_DOWN
             if (model.tool == Tool.EYEDROPPER) {
@@ -188,9 +300,8 @@ class CanvasView(context: Context, private val model: Model) :
                 hasStylus = true
                 cancel()
                 start(event, index)
-            } else if (!hasStylus) {
+            } else {
                 fingers++
-                cancel()
             }
             MotionEvent.ACTION_MOVE -> {
                 if (hypot(event.x - downX, event.y - downY) > slop) moved = true
@@ -214,6 +325,7 @@ class CanvasView(context: Context, private val model: Model) :
                     } else {
                         Engine.draw(engine, event.samples(index))
                         Engine.endStroke(engine)
+                        model.used()
                         drawing = -1
                         Engine.render(engine)
                     }

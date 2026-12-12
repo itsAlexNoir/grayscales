@@ -145,6 +145,23 @@ if __name__ == "__main__":
                     "PNG24:%s" % (IOS / "AppIcon.appiconset/icon-1024.png")],
                    check=True, input=png)
 
+    # The launch screen: the palette alone, 240pt wide, on the icon's ground.
+    launch = IOS / "Launch.imageset"
+    launch.mkdir(parents=True, exist_ok=True)
+    images = []
+    for k in (1, 2, 3):
+        name = "launch@%dx.png" % k
+        images.append('    { "filename" : "%s", "idiom" : "universal", "scale" : "%dx" }' % (name, k))
+        subprocess.run(["rsvg-convert", "-w", str(240 * k), "-o", launch / name],
+                       check=True, input=svg(art, ground=False).encode())
+    write(launch / "Contents.json",
+          '{\n  "images" : [\n%s\n  ],\n  %s\n}\n' % (",\n".join(images), info))
+    r, g, b = (GROUND[i:i + 2] for i in (1, 3, 5))
+    write(IOS / "LaunchGround.colorset/Contents.json",
+          '{\n  "colors" : [\n    { "idiom" : "universal", "color" : { "color-space" : "srgb", '
+          '"components" : { "red" : "0x%s", "green" : "0x%s", "blue" : "0x%s", "alpha" : "1.000" } } }'
+          '\n  ],\n  %s\n}\n' % (r, g, b, info))
+
     write(RES / "drawable/ic_launcher_foreground.xml", vector(art))
     write(RES / "drawable/ic_launcher_monochrome.xml", monochrome())
     write(RES / "values/ic_launcher_background.xml",

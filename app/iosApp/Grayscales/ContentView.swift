@@ -13,6 +13,10 @@ struct ContentView: View {
     @State private var showingValues = false
     @State private var showingAdjust = false
     @State private var showingGallery = false
+    @State private var showingBrush = false
+    @State private var showingLayers = false
+    /// The next photo picked goes under the drawing instead of starting a study.
+    @State private var replacing = false
     @State private var shared: Shared?
     @Environment(\.scenePhase) private var phase
     private let blink = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
@@ -25,7 +29,16 @@ struct ContentView: View {
             }
             Canvas(model: model)
                 .overlay(alignment: .topLeading) {
-                    if let pick = model.picked { PickCard(pick: pick).padding() }
+                    if let pick = model.picked {
+                        PickCard(pick: pick) {
+                            model.colour = Color(
+                                red: Double(pick.r) / 255, green: Double(pick.g) / 255,
+                                blue: Double(pick.b) / 255)
+                            model.erase = false
+                            model.tool = .draw
+                        }
+                        .padding()
+                    }
                 }
                 .overlay(alignment: .bottom) { if model.tool == .crop { cropButtons } }
                 .overlay(alignment: .topTrailing) {
@@ -47,12 +60,12 @@ struct ContentView: View {
             let allowed = url.startAccessingSecurityScopedResource()
             defer { if allowed { url.stopAccessingSecurityScopedResource() } }
             if let data = try? Data(contentsOf: url), let photo = Photo(data: data) {
-                model.start(photo)
+                use(photo)
             }
         }
         .fullScreenCover(isPresented: $showingCamera) {
             CameraPicker { image in
-                if let photo = Photo(image: image) { model.start(photo) }
+                if let photo = Photo(image: image) { use(photo) }
             }
             .ignoresSafeArea()
         }
@@ -74,7 +87,7 @@ struct ContentView: View {
                     let photo = Photo(data: data)
                 {
                     await MainActor.run {
-                        model.start(photo)
+                        use(photo)
                         // So that picking the same photo again starts another study.
                         picked = nil
                     }
@@ -83,13 +96,21 @@ struct ContentView: View {
         }
     }
 
+    private func use(_ photo: Photo) {
+        if replacing {
+            replacing = false
+            model.canvas?.replaceReference(photo)
+        } else {
+            model.start(photo)
+        }
+    }
+
     private var topBar: some View {
         bar {
             Menu {
-                Button("Photos", systemImage: "photo") { showingPhotos = true }
-                Button("Files", systemImage: "folder") { showingFiles = true }
-                if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                    Button("Camera", systemImage: "camera") { showingCamera = true }
+                sources(replace: false)
+                Button("Blank page", systemImage: "doc") {
+                    if let photo = Photo.blank { model.start(photo) }
                 }
             } label: {
                 Image(systemName: "photo.badge.plus")
@@ -124,6 +145,10 @@ struct ContentView: View {
                 .accessibilityLabel("Eyedropper")
             Menu {
                 Toggle("Flip", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right", isOn: $model.flip)
+                Button("Fit to screen", systemImage: "arrow.down.right.and.arrow.up.left.rectangle") {
+                    model.canvas?.resetView()
+                }
+                Menu("Replace reference") { sources(replace: true) }
                 Button("Crop", systemImage: "crop") { model.tool = .crop }
                 Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") {
                     model.fullScreen = true
@@ -149,6 +174,23 @@ struct ContentView: View {
                 Image(systemName: "ellipsis.circle")
             }
             .accessibilityLabel("More")
+        }
+    }
+
+    @ViewBuilder private func sources(replace: Bool) -> some View {
+        Button("Photos", systemImage: "photo") {
+            replacing = replace
+            showingPhotos = true
+        }
+        Button("Files", systemImage: "folder") {
+            replacing = replace
+            showingFiles = true
+        }
+        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+            Button("Camera", systemImage: "camera") {
+                replacing = replace
+                showingCamera = true
+            }
         }
     }
 
@@ -188,10 +230,30 @@ struct ContentView: View {
             }
             Toggle(isOn: $model.erase) { Image(systemName: "eraser") }
                 .toggleStyle(.button)
+            Button { showingBrush = true } label: {
+                Label(BrushPanel.names[Int(model.kind)], systemImage: "paintbrush.pointed")
+            }
+            .popover(isPresented: $showingBrush) { BrushPanel(model: model) }
             ColorPicker("Colour", selection: $model.colour, supportsOpacity: false)
                 .labelsHidden()
+            ForEach(model.recent.prefix(5), id: \.self) { value in
+                let colour = Color(
+                    red: Double(value >> 16 & 255) / 255, green: Double(value >> 8 & 255) / 255,
+                    blue: Double(value & 255) / 255)
+                Button {
+                    model.colour = colour
+                    model.erase = false
+                } label: {
+                    Circle().fill(colour).stroke(.gray, lineWidth: 1).frame(width: 24, height: 24)
+                }
+                .accessibilityLabel("Recent colour")
+            }
+            Button { showingLayers = true } label: {
+                Label("Layers", systemImage: "square.3.layers.3d")
+            }
+            .popover(isPresented: $showingLayers) { LayersPanel(model: model) }
             Text("Size")
-            Slider(value: $model.brushSize, in: 2...120).frame(width: 180)
+            Slider(value: $model.brushSize, in: 2...240).frame(width: 180)
             Text("Opacity")
             Slider(value: $model.opacity, in: 0.05...1).frame(width: 140)
         }

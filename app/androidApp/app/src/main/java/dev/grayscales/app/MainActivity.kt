@@ -80,6 +80,10 @@ private fun App(model: Model) {
     var showingValues by remember { mutableStateOf(false) }
     var showingAdjust by remember { mutableStateOf(false) }
     var showingGallery by remember { mutableStateOf(false) }
+    var showingBrush by remember { mutableStateOf(false) }
+    var showingLayers by remember { mutableStateOf(false) }
+    var showingColour by remember { mutableStateOf(false) }
+    var showingSources by remember { mutableStateOf(false) }
     val sources = rememberSources(model)
     val context = LocalContext.current
     val view = LocalView.current
@@ -112,7 +116,7 @@ private fun App(model: Model) {
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         if (!model.fullScreen) {
             Bar {
-                Choices("New", sources.map { (name, open) -> name to open })
+                Choices("New", sources + ("Blank page" to { model.blank() }))
                 TextButton({ showingGallery = true }) { Text("Gallery") }
                 listOf("Colour", "Gray", "Values").forEachIndexed { i, name ->
                     Chip(name, model.view == i) { model.view = i }
@@ -127,6 +131,8 @@ private fun App(model: Model) {
                     "More",
                     listOf(
                         (if (model.flip) "Flip back" else "Flip") to { model.flip = !model.flip },
+                        "Fit to screen" to { canvas?.resetView() ?: Unit },
+                        "Replace reference…" to { showingSources = true },
                         "Crop" to { model.use(Tool.CROP) },
                         "Full screen" to { model.fullScreen = true },
                         (if (model.keepAwake) "Let screen sleep" else "Keep screen on") to {
@@ -169,7 +175,13 @@ private fun App(model: Model) {
                 // Reading the model in update() makes this run again when it changes.
                 update = { it.update() },
             )
-            model.picked?.let { PickCard(it, Modifier.align(Alignment.TopStart).padding(12.dp)) }
+            model.picked?.let {
+                PickCard(it, Modifier.align(Alignment.TopStart).padding(12.dp)) {
+                    model.colour = it.colour
+                    model.erase = false
+                    model.use(Tool.DRAW)
+                }
+            }
             if (model.tool == Tool.CROP) {
                 Surface(Modifier.align(Alignment.BottomCenter).padding(12.dp), shape = CircleShape) {
                     Row(
@@ -193,9 +205,17 @@ private fun App(model: Model) {
                 TextButton({ canvas?.undo(false) }) { Text("Undo") }
                 TextButton({ canvas?.undo(true) }) { Text("Redo") }
                 Chip("Eraser", model.erase) { model.erase = !model.erase }
-                colours.forEach { Swatch(it, model.colour == it) { model.colour = it } }
+                TextButton({ showingBrush = true }) { Text(brushNames[model.kind]) }
+                TextButton({ showingLayers = true }) { Text("Layers") }
+                TextButton({ showingColour = true }) { Text("Colour") }
+                (model.recent.take(4) + colours).distinct().forEach {
+                    Swatch(it, model.colour == it) {
+                        model.colour = it
+                        model.erase = false
+                    }
+                }
                 Text("Size")
-                Slider(model.brushSize, { model.brushSize = it }, Modifier.width(160.dp), valueRange = 2f..120f)
+                Slider(model.brushSize, { model.brushSize = it }, Modifier.width(160.dp), valueRange = 2f..240f)
                 Text("Opacity")
                 Slider(model.opacity, { model.opacity = it }, Modifier.width(140.dp), valueRange = 0.05f..1f)
             }
@@ -205,6 +225,20 @@ private fun App(model: Model) {
     if (showingValues) ValuesSheet(model, canvas) { showingValues = false }
     if (showingAdjust) AdjustSheet(model) { showingAdjust = false }
     if (showingGallery) Gallery(model) { showingGallery = false }
+    if (showingBrush) BrushSheet(model) { showingBrush = false }
+    if (showingLayers) LayersSheet(model, canvas) { showingLayers = false }
+    if (showingColour) ColourSheet(model) { showingColour = false }
+    if (showingSources) {
+        Sheet("Replace reference", { showingSources = false }) {
+            sources.forEach { (name, open) ->
+                TextButton({
+                    showingSources = false
+                    model.replacing = true
+                    open()
+                }) { Text(name) }
+            }
+        }
+    }
 }
 
 /** A button that opens a list of actions. */

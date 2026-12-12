@@ -7,6 +7,7 @@ typedef struct GsCanvas GsCanvas;
 typedef struct {
     float x, y;       // surface pixels
     float pressure;   // 0..1, or negative when the input has none
+    float tilt;       // 0 upright .. 1 flat
     double time_ms;
 } GsSample;
 
@@ -26,6 +27,7 @@ typedef struct {
     float contrast;   // 0.5..2
     float saturation; // 0..2
     bool flip;
+    float fade_reference; // 0..1, towards white
 } GsSettings;
 
 typedef struct {
@@ -59,7 +61,28 @@ typedef struct {
     float opacity;    // 0..1
     uint8_t r, g, b;
     bool erase;
+    uint32_t kind;    // 0 ink, 1 pencil, 2 marker, 3 airbrush
+    uint32_t pattern; // 0 solid, 1 dashed, 2 dotted
+    float smoothing;  // 0..0.95
+    float curve;      // power applied to pressure
+    bool mirror_x, mirror_y;
+    bool straight;    // draw straight lines
 } GsBrush;
+
+typedef struct {
+    uint32_t id;
+    bool visible;
+    float opacity;    // 0..1
+    uint32_t blend;   // 0 normal, 1 multiply, 2 screen, 3 overlay
+    bool clip;        // to the layer below
+    bool locked;
+} GsLayer;
+
+typedef struct {
+    uint32_t count;
+    uint32_t active;  // id of the layer being drawn on
+    GsLayer layers[8]; // bottom first
+} GsLayers;
 
 // `layer` is a CAMetalLayer. `rgba` is width*height*4 bytes and starts a new
 // study; null resumes the one in `folder`, or shows a test picture of the given
@@ -71,6 +94,23 @@ GsCanvas *gs_create(void *layer, uint32_t surface_width, uint32_t surface_height
 // max_side * max_side * 4 bytes. False if there is no readable study there.
 bool gs_thumbnail(const char *folder, uint32_t max_side, uint8_t *rgba,
                   uint32_t *width, uint32_t *height);
+
+void gs_layers(const GsCanvas *canvas, GsLayers *layers);
+// 0 add, 1 duplicate, 2 remove, 3 move up, 4 move down, 5 merge down.
+void gs_layer_action(GsCanvas *canvas, uint32_t action);
+void gs_select_layer(GsCanvas *canvas, uint32_t id);
+// Sets looks and lock of the active layer; the id is ignored.
+void gs_layer_props(GsCanvas *canvas, GsLayer layer);
+// Puts another picture (width*height*4 bytes) under the drawing.
+void gs_replace_reference(GsCanvas *canvas, const uint8_t *rgba, uint32_t width, uint32_t height);
+
+// Moves the view with two fingers: the point at `from` goes to `to`, scaled by
+// `zoom` and turned clockwise by `turn` radians. In surface pixels.
+void gs_navigate(GsCanvas *canvas, float from_x, float from_y, float to_x, float to_y,
+                 float zoom, float turn);
+// Call when the fingers lift: a view that is nearly upright becomes upright.
+void gs_settle(GsCanvas *canvas);
+void gs_reset_view(GsCanvas *canvas);
 
 void gs_destroy(GsCanvas *canvas);
 void gs_resize(GsCanvas *canvas, uint32_t surface_width, uint32_t surface_height);

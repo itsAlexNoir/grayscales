@@ -25,6 +25,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -70,7 +72,7 @@ fun ValueStrip(model: Model) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Sheet(title: String, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun Sheet(title: String, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(dismiss) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
@@ -163,12 +165,14 @@ fun AdjustSheet(model: Model, dismiss: () -> Unit) {
             model.contrast = 1f
             model.saturation = 1f
         }) { Text("Reset") }
+        Text("Fade the photo, for tracing")
+        Slider(model.fadeReference, { model.fadeReference = it })
     }
 }
 
 /** What the eyedropper is over. */
 @Composable
-fun PickCard(pick: Pick, modifier: Modifier) {
+fun PickCard(pick: Pick, modifier: Modifier, draw: () -> Unit) {
     val rgb = pick.colour
     val r = rgb shr 16 and 255
     val g = rgb shr 8 and 255
@@ -181,7 +185,93 @@ fun PickCard(pick: Pick, modifier: Modifier) {
                 Text("Value ${pick.value}% · group ${pick.group + 1}")
                 Text("#%06X  RGB %d %d %d".format(rgb, r, g, b))
                 Text("HSB ${hsv[0].toInt()}° ${(hsv[1] * 100).toInt()}% ${(hsv[2] * 100).toInt()}%")
+                TextButton(draw) { Text("Draw with this colour") }
             }
+        }
+    }
+}
+
+@Composable
+fun BrushSheet(model: Model, dismiss: () -> Unit) {
+    Sheet("Brush", dismiss) {
+        Bar {
+            brushNames.forEachIndexed { i, name -> Chip(name, model.kind == i) { model.useBrush(i) } }
+        }
+        Bar {
+            listOf("Solid", "Dashed", "Dotted").forEachIndexed { i, name ->
+                Chip(name, model.pattern == i) { model.pattern = i }
+            }
+            Chip("Straight lines", model.straight) { model.straight = !model.straight }
+        }
+        Text("Smoothing")
+        Slider(model.smoothing, { model.smoothing = it }, valueRange = 0f..0.9f)
+        // Lower reaches full width with a lighter press.
+        Text("Pressure firmness")
+        Slider(model.curve, { model.curve = it }, valueRange = 0.4f..2.5f)
+        Text("Symmetry")
+        Bar {
+            Chip("Left and right", model.mirrorAcross) { model.mirrorAcross = !model.mirrorAcross }
+            Chip("Top and bottom", model.mirrorDown) { model.mirrorDown = !model.mirrorDown }
+        }
+    }
+}
+
+/** The drawing's layers, top one first. */
+@Composable
+fun LayersSheet(model: Model, canvas: CanvasView?, dismiss: () -> Unit) {
+    Sheet("Layers", dismiss) {
+        model.layers.withIndex().reversed().forEach { (i, layer) ->
+            val marks = listOfNotNull(
+                "locked".takeIf { layer.locked },
+                "clipped".takeIf { layer.clip },
+                "hidden".takeIf { !layer.visible },
+            ).joinToString(", ")
+            Chip("Layer ${i + 1}" + if (marks.isEmpty()) "" else " · $marks", layer.id == model.activeLayer) {
+                canvas?.selectLayer(layer.id)
+            }
+        }
+        Bar {
+            listOf("Add" to 0, "Duplicate" to 1, "Up" to 3, "Down" to 4, "Merge down" to 5, "Delete" to 2)
+                .forEach { (name, action) -> TextButton({ canvas?.layerAction(action) }) { Text(name) } }
+        }
+        val layer = model.layers.firstOrNull { it.id == model.activeLayer } ?: return@Sheet
+        Bar {
+            Chip("Visible", layer.visible) { canvas?.setLayer(layer.copy(visible = !layer.visible)) }
+            Chip("Locked", layer.locked) { canvas?.setLayer(layer.copy(locked = !layer.locked)) }
+            Chip("Clip below", layer.clip) { canvas?.setLayer(layer.copy(clip = !layer.clip)) }
+        }
+        Bar {
+            listOf("Normal", "Multiply", "Screen", "Overlay").forEachIndexed { i, name ->
+                Chip(name, layer.blend == i) { canvas?.setLayer(layer.copy(blend = i)) }
+            }
+        }
+        Text("Opacity")
+        Slider(layer.opacity, { canvas?.setLayer(layer.copy(opacity = it)) })
+    }
+}
+
+/** Any colour, by hue, saturation and brightness. */
+@Composable
+fun ColourSheet(model: Model, dismiss: () -> Unit) {
+    // Kept here, since a gray has no hue of its own to come back to.
+    val hsv = remember {
+        val c = model.colour
+        FloatArray(3).also { AndroidColor.RGBToHSV(c shr 16 and 255, c shr 8 and 255, c and 255, it) }
+            .map { mutableFloatStateOf(it) }
+    }
+    fun apply() {
+        val (h, s, v) = hsv.map { it.floatValue }
+        model.colour = AndroidColor.HSVToColor(floatArrayOf(h, s, v)) and 0xffffff
+        model.erase = false
+    }
+    Sheet("Colour", dismiss) {
+        Box(Modifier.fillMaxWidth().height(44.dp).background(opaque(model.colour), RoundedCornerShape(8.dp)))
+        listOf("Hue" to 360f, "Saturation" to 1f, "Brightness" to 1f).forEachIndexed { i, (name, top) ->
+            Text(name)
+            Slider(hsv[i].floatValue, {
+                hsv[i].floatValue = it
+                apply()
+            }, valueRange = 0f..top)
         }
     }
 }

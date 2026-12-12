@@ -14,6 +14,8 @@ final class CanvasView: UIView {
     private var tool = Model.Tool.draw
     private var cropStart: CGPoint?
     var onInfo: ((Model.Info) -> Void)?
+    var onLayers: (([Model.Layer], UInt32) -> Void)?
+    var onStroke: (() -> Void)?
     var onPick: ((Model.Pick?) -> Void)?
     var onCrop: ((Bool) -> Void)?
     /// Called when a tap picks a cell.
@@ -22,6 +24,14 @@ final class CanvasView: UIView {
     private var drawing: UITouch?
     /// Once a Pencil has been used, fingers no longer draw.
     private var hasPencil = false
+    /// The fingers on the glass, in the order they landed.
+    private var fingers: [UITouch] = []
+    /// Where the first two were: centre, distance apart and angle.
+    private var pinch: (centre: CGPoint, spread: CGFloat, angle: CGFloat)?
+    /// Set while two fingers move the view, until all of them lift.
+    private var navigating = false
+    /// Where the drawing touch began.
+    private var drawingStart = CGPoint.zero
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -80,6 +90,56 @@ final class CanvasView: UIView {
         if let brush { gs_brush(engine, brush) }
         if let grid { gs_grid(engine, grid) }
         reportInfo()
+        reportLayers()
+    }
+
+    private func reportLayers() {
+        guard engine != nil else { return }
+        var raw = GsLayers()
+        gs_layers(engine, &raw)
+        let layers = withUnsafeBytes(of: raw.layers) { bytes in
+            bytes.bindMemory(to: GsLayer.self).prefix(Int(raw.count)).map {
+                Model.Layer(
+                    id: $0.id, visible: $0.visible, opacity: Double($0.opacity), blend: $0.blend,
+                    clip: $0.clip, locked: $0.locked)
+            }
+        }
+        let active = raw.active
+        DispatchQueue.main.async { [onLayers] in onLayers?(layers, active) }
+    }
+
+    /// 0 add, 1 duplicate, 2 remove, 3 up, 4 down, 5 merge down.
+    func layerAction(_ action: UInt32) {
+        guard drawing == nil else { return }
+        gs_layer_action(engine, action)
+        reportLayers()
+        gs_render(engine)
+    }
+
+    func selectLayer(_ id: UInt32) {
+        gs_select_layer(engine, id)
+        reportLayers()
+        gs_render(engine)
+    }
+
+    /// Changes the active layer.
+    func setLayer(_ layer: Model.Layer) {
+        gs_layer_props(
+            engine,
+            GsLayer(
+                id: layer.id, visible: layer.visible, opacity: Float(layer.opacity),
+                blend: layer.blend, clip: layer.clip, locked: layer.locked))
+        reportLayers()
+        gs_render(engine)
+    }
+
+    func replaceReference(_ photo: Photo) {
+        photo.rgba.withUnsafeBufferPointer {
+            gs_replace_reference(
+                engine, $0.baseAddress, UInt32(photo.width), UInt32(photo.height))
+        }
+        reportInfo()
+        gs_render(engine)
     }
 
     private func reportInfo() {
@@ -174,13 +234,67 @@ final class CanvasView: UIView {
 
     func undo(redo: Bool) {
         gs_undo(engine, redo)
+        reportLayers()
         gs_render(engine)
+    }
+
+    func resetView() {
+        gs_reset_view(engine)
+        gs_render(engine)
+    }
+
+    private func fingerPair() -> (centre: CGPoint, spread: CGFloat, angle: CGFloat)? {
+        guard fingers.count >= 2 else { return nil }
+        let a = fingers[0].location(in: self)
+        let b = fingers[1].location(in: self)
+        return (
+            CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2), hypot(b.x - a.x, b.y - a.y),
+            atan2(b.y - a.y, b.x - a.x))
+    }
+
+    private func navigate() {
+        guard let from = pinch, let to = fingerPair() else { return }
+        // Small jitters must not turn a two-finger tap into a move.
+        if !navigating {
+            let travel =
+                hypot(to.centre.x - from.centre.x, to.centre.y - from.centre.y)
+                + abs(to.spread - from.spread)
+            if travel < 8 { return }
+            navigating = true
+        }
+        var turn = to.angle - from.angle
+        if turn > .pi { turn -= 2 * .pi }
+        if turn < -.pi { turn += 2 * .pi }
+        let s = contentScaleFactor
+        gs_navigate(
+            engine, Float(from.centre.x * s), Float(from.centre.y * s), Float(to.centre.x * s),
+            Float(to.centre.y * s), Float(from.spread > 1 ? to.spread / from.spread : 1),
+            Float(turn))
+        pinch = to
+        gs_render(engine)
+    }
+
+    private func lift(_ touches: Set<UITouch>) {
+        guard fingers.contains(where: touches.contains) else { return }
+        fingers.removeAll(where: touches.contains)
+        pinch = fingerPair()
+        if fingers.isEmpty && navigating {
+            navigating = false
+            gs_settle(engine)
+            gs_render(engine)
+        }
     }
 
     @objc private func undoTap() { undo(redo: false) }
     @objc private func redoTap() { undo(redo: true) }
 
     // MARK: Touches
+
+    /// 0 with the Pencil upright, 1 with it flat.
+    private func tilt(_ touch: UITouch) -> Float {
+        guard touch.type == .pencil else { return 0 }
+        return Float(max(0, 1 - touch.altitudeAngle / (.pi / 2)))
+    }
 
     private func sample(_ touch: UITouch) -> GsSample {
         let p = touch.preciseLocation(in: self)
@@ -191,7 +305,7 @@ final class CanvasView: UIView {
         }
         return GsSample(
             x: Float(p.x * contentScaleFactor), y: Float(p.y * contentScaleFactor),
-            pressure: pressure, time_ms: touch.timestamp * 1000)
+            pressure: pressure, tilt: tilt(touch), time_ms: touch.timestamp * 1000)
     }
 
     private func draw(_ touch: UITouch, _ event: UIEvent?) {
@@ -223,6 +337,35 @@ final class CanvasView: UIView {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        fingers += touches.filter { $0.type == .direct }
+        // A Pencil at work keeps the view still, whatever the palm does.
+        if drawing?.type != .pencil, !touches.contains(where: { $0.type == .pencil }),
+            let pair = fingerPair()
+        {
+            if let current = drawing {
+                let now = current.location(in: self)
+                // A second finger soon after the first means moving, not drawing.
+                if hypot(now.x - drawingStart.x, now.y - drawingStart.y) < 20 {
+                    gs_cancel_stroke(engine)
+                    drawing = nil
+                    gs_render(engine)
+                }
+            }
+            if drawing == nil {
+                if tool == .crop {
+                    cropStart = nil
+                    gs_set_crop(engine, false, 0, 0, 0, 0)
+                }
+                pinch = pair
+                return
+            }
+        }
+        // A Pencil arriving ends any pinch: a palm may have started one.
+        if touches.contains(where: { $0.type == .pencil }) {
+            navigating = false
+            pinch = nil
+        }
+        if navigating { return }
         if tool != .draw {
             guard let touch = touches.first else { return }
             if tool == .eyedropper {
@@ -258,12 +401,18 @@ final class CanvasView: UIView {
             }
             if drawing == nil {
                 drawing = touch
+                drawingStart = touch.location(in: self)
                 draw(touch, event)
             }
         }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if pinch != nil, drawing == nil {
+            navigate()
+            return
+        }
+        if navigating { return }
         if tool != .draw, let touch = touches.first {
             if tool == .eyedropper { pick(touch) } else { crop(to: touch) }
             return
@@ -274,15 +423,18 @@ final class CanvasView: UIView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        lift(touches)
         guard let touch = drawing, touches.contains(touch) else { return }
         let real = (event?.coalescedTouches(for: touch) ?? [touch]).map(sample)
         gs_draw(engine, real, UInt(real.count))
         gs_end_stroke(engine)
         drawing = nil
         gs_render(engine)
+        onStroke?()
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        lift(touches)
         guard let touch = drawing, touches.contains(touch) else { return }
         gs_cancel_stroke(engine)
         drawing = nil
@@ -301,6 +453,11 @@ struct Canvas: UIViewRepresentable {
             if model?.info != info { model?.info = info }
         }
         view.onPick = { [weak model] pick in model?.picked = pick }
+        view.onLayers = { [weak model] layers, active in
+            if model?.layers != layers { model?.layers = layers }
+            if model?.activeLayer != active { model?.activeLayer = active }
+        }
+        view.onStroke = { [weak model] in model?.used() }
         view.onCrop = { [weak model] ok in model?.hasCrop = ok }
         return view
     }

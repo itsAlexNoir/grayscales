@@ -36,14 +36,32 @@ object Engine {
         handle: Long, kind: Int, cols: Int, rows: Int, squares: Int, color: Int, opacity: Float,
         width: Float, diagonals: Boolean, labels: Boolean, zoom: Boolean, hide: Boolean,
     )
-    external fun brush(handle: Long, size: Float, opacity: Float, color: Int, erase: Boolean)
+    /** See engine/android for the order of the values. */
+    external fun brush(handle: Long, values: FloatArray)
 
-    /** Samples are x, y, pressure (negative if none), time in ms, in view pixels. */
+    /** Count, active id, then id, visible, opacity x 1000, blend, clip, locked for each layer. */
+    external fun layers(handle: Long): IntArray?
+
+    /** 0 add, 1 duplicate, 2 remove, 3 up, 4 down, 5 merge down. */
+    external fun layerAction(handle: Long, action: Int)
+    external fun selectLayer(handle: Long, id: Int)
+    external fun layerProps(
+        handle: Long, visible: Boolean, opacity: Float, blend: Int, clip: Boolean, locked: Boolean,
+    )
+    external fun replaceReference(handle: Long, rgba: ByteArray, width: Int, height: Int)
+
+    /** Samples are x, y, pressure (negative if none), tilt, time in ms, in view pixels. */
     external fun draw(handle: Long, samples: DoubleArray)
     external fun predict(handle: Long, samples: DoubleArray)
     external fun endStroke(handle: Long)
     external fun cancelStroke(handle: Long)
     external fun undo(handle: Long, redo: Boolean)
+    /** Moves the view with two fingers; see `gs_navigate` in engine/ffi. */
+    external fun navigate(
+        handle: Long, fromX: Float, fromY: Float, toX: Float, toY: Float, zoom: Float, turn: Float,
+    )
+    external fun settle(handle: Long)
+    external fun resetView(handle: Long)
     external fun focusAt(handle: Long, x: Float, y: Float): Boolean
     external fun clearFocus(handle: Long)
     external fun focusStep(handle: Long, forward: Boolean)

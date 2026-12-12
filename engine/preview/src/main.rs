@@ -6,13 +6,13 @@
 use gs_analysis::Measure;
 use gs_brush::Sample;
 use gs_render::{Renderer, View};
-use gs_studio::{GridKind, Outline, Screen, Studio, block_on, test_image};
+use gs_studio::{GridKind, Kind, Outline, Screen, Studio, block_on, test_image};
 use image::{RgbaImage, imageops};
 use std::sync::Arc;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
@@ -62,6 +62,15 @@ fn press(studio: &mut Studio, renderer: &mut Renderer, key: KeyCode) -> bool {
             }
             studio.set_grid(grid);
         }
+        KeyCode::KeyB => {
+            studio.brush.kind = match studio.brush.kind {
+                Kind::Ink => Kind::Pencil,
+                Kind::Pencil => Kind::Marker,
+                Kind::Marker => Kind::Airbrush,
+                Kind::Airbrush => Kind::Ink,
+            }
+        }
+        KeyCode::KeyA => studio.add_layer(renderer),
         KeyCode::KeyZ => studio.undo(renderer, false),
         KeyCode::KeyY => studio.undo(renderer, true),
         _ => {
@@ -132,11 +141,12 @@ impl App {
     fn paint_at_cursor(&mut self) {
         let Some(gpu) = &self.gpu else { return };
         let (sw, sh) = gpu.screen.size();
-        let (origin, scale) = self.studio.placement(sw, sh);
+        let [x, y] = self.studio.to_canvas(self.cursor, (sw, sh));
         let sample = Sample {
-            x: (self.cursor[0] - origin[0]) / scale,
-            y: (self.cursor[1] - origin[1]) / scale,
+            x,
+            y,
             pressure: None,
+            tilt: 0.0,
             time_ms: self.start.elapsed().as_secs_f64() * 1000.0,
         };
         self.studio.draw(&gpu.screen.renderer, &[sample]);
@@ -180,6 +190,17 @@ impl ApplicationHandler for App {
                     self.paint_at_cursor();
                 }
             }
+            WindowEvent::MouseWheel { delta, .. } => {
+                // Scrolling zooms about the mouse.
+                let lines = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y,
+                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / 40.0,
+                };
+                let size = gpu.screen.size();
+                self.studio
+                    .navigate(size, self.cursor, self.cursor, 1.1f32.powf(lines), 0.0);
+                gpu.window.request_redraw();
+            }
             WindowEvent::MouseInput {
                 state,
                 button: MouseButton::Left,
@@ -205,12 +226,12 @@ impl ApplicationHandler for App {
                         self.studio.clear_focus();
                     } else {
                         let (sw, sh) = gpu.screen.size();
-                        let (origin, scale) = self.studio.placement(sw, sh);
-                        self.studio.focus_at(
-                            (self.cursor[0] - origin[0]) / scale,
-                            (self.cursor[1] - origin[1]) / scale,
-                        );
+                        let [x, y] = self.studio.to_canvas(self.cursor, (sw, sh));
+                        self.studio.focus_at(x, y);
                     }
+                    gpu.window.request_redraw();
+                } else if key == KeyCode::Digit0 {
+                    self.studio.reset_camera();
                     gpu.window.request_redraw();
                 } else if matches!(key, KeyCode::KeyN | KeyCode::KeyP) {
                     self.studio.focus_step(key == KeyCode::KeyN);
@@ -238,6 +259,7 @@ fn snapshot(studio: &mut Studio, path: &str) -> Result<()> {
             x: w as f32 * (0.1 + 0.8 * k),
             y,
             pressure: Some(pressure),
+            tilt: 0.0,
             time_ms: i as f64 * 8.0,
         };
         studio.draw(&renderer, &[sample]);
@@ -278,8 +300,8 @@ fn main() -> Result<()> {
         "drag: draw   1: colour  2: gray  3: values\n\
          up/down: groups   left/right: simplify   F: fitted/equal   M: L*/luma\n\
          O: outlines   G: grid   D: diagonals   L: labels   X: focus cell   N P: next, previous   H: hide others   , .: columns   ; ': rows\n\
-         [ ]: brush size   C: colour   E: eraser\n\
-         Z: undo   Y: redo   Esc: quit"
+         [ ]: brush size   B: brush   A: new layer   C: colour   E: eraser\n\
+         Z: undo   Y: redo   scroll: zoom   0: fit   Esc: quit"
     );
     let event_loop = EventLoop::new()?;
     // Sleep until something happens: nothing is drawn while idle.
