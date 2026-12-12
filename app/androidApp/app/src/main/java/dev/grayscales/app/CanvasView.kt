@@ -1,7 +1,9 @@
 package dev.grayscales.app
 
 import android.annotation.SuppressLint
+import android.content.ComponentCallbacks2
 import android.content.Context
+import android.content.res.Configuration
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -51,6 +53,7 @@ class CanvasView(context: Context, private val model: Model) :
     /** Sends the controls' current state to the engine and redraws. */
     fun update() {
         if (tool != model.tool) {
+            if (tool == Tool.SELECT) Engine.finishSelection(engine, 0)
             tool = model.tool
             Engine.setCrop(engine, false, 0f, 0f, 0f, 0f)
         }
@@ -73,6 +76,7 @@ class CanvasView(context: Context, private val model: Model) :
         post {
             model.refreshInfo()
             model.refreshLayers()
+            model.refreshSelection()
         }
     }
 
@@ -120,15 +124,91 @@ class CanvasView(context: Context, private val model: Model) :
         Engine.render(engine)
     }
 
+    /** Lets undo history go when the system wants memory back. */
+    private val shortage = object : ComponentCallbacks2 {
+        override fun onTrimMemory(level: Int) {
+            if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND && engine != 0L) {
+                Engine.trimMemory(engine)
+            }
+        }
+
+        override fun onConfigurationChanged(newConfig: Configuration) {}
+
+        @Deprecated("Deprecated in Java")
+        override fun onLowMemory() = onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        context.registerComponentCallbacks(shortage)
+    }
+
+    override fun onDetachedFromWindow() {
+        context.unregisterComponentCallbacks(shortage)
+        super.onDetachedFromWindow()
+    }
+
     fun undo(redo: Boolean) {
         Engine.undo(engine, redo)
         model.refreshLayers()
+        model.refreshSelection()
         Engine.render(engine)
     }
 
     fun focusStep(forward: Boolean) {
         if (drawing != -1) return
         Engine.focusStep(engine, forward)
+        Engine.render(engine)
+    }
+
+    /** Applies the size and angle chosen for the lifted paint. */
+    fun transformSelection() {
+        drag(0f, 0f, 0f, 0f)
+    }
+
+    fun finishSelection(how: Int) {
+        Engine.finishSelection(engine, how)
+        model.refreshSelection()
+        Engine.render(engine)
+    }
+
+    private fun drag(fromX: Float, fromY: Float, toX: Float, toY: Float) {
+        Engine.dragSelection(
+            engine, fromX, fromY, toX, toY,
+            model.selectionScale, (model.selectionTurn * PI / 180).toFloat(),
+        )
+        Engine.render(engine)
+    }
+
+    /** A finger or pen with the selection tool: outline, then drag. */
+    private fun selectTouch(event: MotionEvent) {
+        val pen = event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS
+        val state = Engine.selectionState(engine)
+        // With a pen about, a finger may drag but not outline.
+        if (hasStylus && !pen && state != 2) return
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (pen) hasStylus = true
+                if (state == 1) Engine.finishSelection(engine, 2)
+                if (state != 2) Engine.traceSelection(engine, event.samples(0))
+                cropX = event.x
+                cropY = event.y
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (state == 2) {
+                    drag(cropX, cropY, event.x, event.y)
+                    cropX = event.x
+                    cropY = event.y
+                } else if (state == 1) {
+                    Engine.traceSelection(engine, event.samples(0))
+                }
+            }
+            MotionEvent.ACTION_UP -> if (state == 1) {
+                Engine.liftSelection(engine)
+                model.refreshSelection()
+            }
+            MotionEvent.ACTION_CANCEL -> if (state == 1) Engine.finishSelection(engine, 2)
+        }
         Engine.render(engine)
     }
 
@@ -231,6 +311,9 @@ class CanvasView(context: Context, private val model: Model) :
         if (action == MotionEvent.ACTION_DOWN) {
             navigating = false
             pinch = null
+            moved = false
+            downX = event.x
+            downY = event.y
         }
         // A pen at work keeps the view still, whatever the palm does.
         val penDrawing = drawing != -1 &&
@@ -240,6 +323,10 @@ class CanvasView(context: Context, private val model: Model) :
                 pinch = fingerPair(event, if (lifting) event.actionIndex else -1)
                 // A second finger soon after the first means moving, not drawing.
                 if (pinch != null && !moved) cancel()
+                if (pinch != null && Engine.selectionState(engine) == 1) {
+                    Engine.finishSelection(engine, 2)
+                    Engine.render(engine)
+                }
             }
             if (action == MotionEvent.ACTION_MOVE && pinch != null && drawing == -1) {
                 if (model.tool == Tool.CROP) Engine.setCrop(engine, false, 0f, 0f, 0f, 0f)
@@ -261,6 +348,33 @@ class CanvasView(context: Context, private val model: Model) :
         }
         // Until every finger has lifted, the rest of a pinch does nothing.
         if (navigating) return true
+        if (model.tool == Tool.SELECT) {
+            // Fingers joining or leaving must not move the outline or the paint.
+            if (event.pointerCount == 1) selectTouch(event)
+            return true
+        }
+        if (model.tool == Tool.FOCUS) {
+            if (hypot(event.x - downX, event.y - downY) > slop) moved = true
+            if (action == MotionEvent.ACTION_UP && !moved) {
+                Engine.addFocusPoint(
+                    engine, event.x, event.y, model.focusRadius, model.backgroundMode,
+                )
+                model.refreshInfo()
+                Engine.render(engine)
+            }
+            return true
+        }
+        if (model.tool == Tool.FILL) {
+            if (hypot(event.x - downX, event.y - downY) > slop) moved = true
+            val pen = event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS
+            if (action == MotionEvent.ACTION_UP && !moved && (pen || !hasStylus)) {
+                if (pen) hasStylus = true
+                Engine.fill(engine, event.x, event.y)
+                model.used()
+                Engine.render(engine)
+            }
+            return true
+        }
         if (model.tool != Tool.DRAW) {
             val starting = event.actionMasked == MotionEvent.ACTION_DOWN
             if (model.tool == Tool.EYEDROPPER) {
@@ -274,6 +388,25 @@ class CanvasView(context: Context, private val model: Model) :
             }
             return true
         }
+        // With fingers set to move the view, one finger drags it.
+        if (model.fingersMove && drawing == -1 && pinch == null && model.focus != Focus.PICKING &&
+            event.getToolType(event.actionIndex) != MotionEvent.TOOL_TYPE_STYLUS &&
+            event.pointerCount == 1
+        ) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    cropX = event.x
+                    cropY = event.y
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    Engine.navigate(engine, cropX, cropY, event.x, event.y, 1f, 0f)
+                    cropX = event.x
+                    cropY = event.y
+                    Engine.render(engine)
+                }
+            }
+            return true
+        }
         predictor.record(event)
         val index = event.actionIndex
         val pen = event.getToolType(index) == MotionEvent.TOOL_TYPE_STYLUS
@@ -281,9 +414,6 @@ class CanvasView(context: Context, private val model: Model) :
             MotionEvent.ACTION_DOWN -> {
                 requestUnbufferedDispatch(event)
                 fingers = if (pen) 0 else 1
-                moved = false
-                downX = event.x
-                downY = event.y
                 if (model.focus == Focus.PICKING) {
                     // This tap chooses a cell; it does not draw.
                     if (Engine.focusAt(engine, event.x, event.y)) {

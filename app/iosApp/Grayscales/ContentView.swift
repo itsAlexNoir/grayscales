@@ -15,9 +15,13 @@ struct ContentView: View {
     @State private var showingGallery = false
     @State private var showingBrush = false
     @State private var showingLayers = false
+    @State private var showingProject = false
     /// The next photo picked goes under the drawing instead of starting a study.
     @State private var replacing = false
     @State private var shared: Shared?
+    @State private var showingBackground = false
+    @State private var showingLive = false
+    @State private var tracing: Traced?
     @Environment(\.scenePhase) private var phase
     private let blink = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
@@ -25,9 +29,10 @@ struct ContentView: View {
         VStack(spacing: 0) {
             if !model.fullScreen {
                 topBar
-                if model.view == 2 { ValueStrip(model: model) }
+                if model.view >= 2 { ValueStrip(model: model) }
             }
             Canvas(model: model)
+                .accessibilityLabel("Canvas")
                 .overlay(alignment: .topLeading) {
                     if let pick = model.picked {
                         PickCard(pick: pick) {
@@ -41,6 +46,10 @@ struct ContentView: View {
                     }
                 }
                 .overlay(alignment: .bottom) { if model.tool == .crop { cropButtons } }
+                .overlay(alignment: .bottom) {
+                    if model.tool == .select { SelectionPanel(model: model) }
+                }
+                .overlay(alignment: .bottom) { if model.tool == .focus { focusHint } }
                 .overlay(alignment: .topTrailing) {
                     if model.fullScreen {
                         Button { model.fullScreen = false } label: {
@@ -69,7 +78,11 @@ struct ContentView: View {
             }
             .ignoresSafeArea()
         }
+        .sheet(isPresented: $showingBackground) { BackgroundPanel(model: model) }
+        .fullScreenCover(isPresented: $showingLive) { LiveValues(model: model) }
+        .fullScreenCover(item: $tracing) { TraceView(picture: $0.image) }
         .sheet(isPresented: $showingGallery) { GalleryView(model: model) }
+        .sheet(isPresented: $showingProject) { ProjectView(model: model) }
         .sheet(item: $shared) { ShareSheet(url: $0.url) }
         .onReceive(blink) { _ in
             if model.selectMode == .blink && model.selected >= 0 { model.blinkOn.toggle() }
@@ -120,13 +133,18 @@ struct ContentView: View {
                 Image(systemName: "square.grid.2x2")
             }
             .accessibilityLabel("Recent studies")
+            Button { showingProject = true } label: {
+                Image(systemName: "info.circle")
+            }
+            .accessibilityLabel("Project")
             Picker("View", selection: $model.view) {
                 Text("Colour").tag(UInt32(0))
                 Text("Gray").tag(UInt32(1))
                 Text("Values").tag(UInt32(2))
+                Text("Groups").tag(UInt32(3))
             }
             .pickerStyle(.segmented)
-            .frame(width: 210)
+            .frame(width: 270)
             Button { showingValues = true } label: {
                 Label("Values", systemImage: "square.stack.3d.up")
             }
@@ -149,20 +167,46 @@ struct ContentView: View {
                     model.canvas?.resetView()
                 }
                 Menu("Replace reference") { sources(replace: true) }
+                Button("Background", systemImage: "person.and.background.dotted") {
+                    showingBackground = true
+                }
+                Button("Live camera values", systemImage: "camera.viewfinder") { showingLive = true }
+                Button("Trace on paper", systemImage: "square.on.square.dashed") {
+                    if let image = model.canvas?.export() { tracing = Traced(image: image) }
+                }
+                Button("Study sheet", systemImage: "rectangle.split.2x2") {
+                    if let image = model.canvas?.studySheet(), let url = png(of: image) {
+                        shared = Shared(url: url)
+                    }
+                }
+                Button("Print corner markers", systemImage: "viewfinder") {
+                    if let url = cornerMarkers() { shared = Shared(url: url) }
+                }
+                Toggle("Fingers move the view", systemImage: "hand.draw", isOn: $model.fingersMove)
                 Button("Crop", systemImage: "crop") { model.tool = .crop }
                 Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") {
                     model.fullScreen = true
                 }
                 Toggle("Keep screen on", systemImage: "sun.max", isOn: $model.keepAwake)
                 Divider()
-                Button("Share image", systemImage: "square.and.arrow.up") {
-                    if let image = model.canvas?.export(), let url = png(of: image) {
-                        shared = Shared(url: url)
+                Menu("Share") {
+                    Button("PNG") {
+                        if let image = model.canvas?.export(), let url = png(of: image) {
+                            shared = Shared(url: url)
+                        }
+                    }
+                    Button("JPEG") {
+                        if let image = model.canvas?.export(), let url = jpeg(of: image) {
+                            shared = Shared(url: url)
+                        }
+                    }
+                    Button("Layered PSD") {
+                        if let url = model.canvas?.exportPSD() { shared = Shared(url: url) }
                     }
                 }
                 Menu("Print on paper") {
                     ForEach(Paper.allCases, id: \.self) { paper in
-                        Button(paper.rawValue) {
+                        Button(paper.shown) {
                             guard let canvas = model.canvas, let image = canvas.export(),
                                 let url = paper.pdf(of: image, cell: canvas.cellSize)
                             else { return }
@@ -225,11 +269,20 @@ struct ContentView: View {
             Button { model.canvas?.undo(redo: false) } label: {
                 Image(systemName: "arrow.uturn.backward")
             }
+            .accessibilityLabel("Undo")
             Button { model.canvas?.undo(redo: true) } label: {
                 Image(systemName: "arrow.uturn.forward")
             }
+            .accessibilityLabel("Redo")
             Toggle(isOn: $model.erase) { Image(systemName: "eraser") }
                 .toggleStyle(.button)
+                .accessibilityLabel("Eraser")
+            Toggle(isOn: tool(.select)) { Image(systemName: "lasso") }
+                .toggleStyle(.button)
+                .accessibilityLabel("Select")
+            Toggle(isOn: tool(.fill)) { Image(systemName: "drop") }
+                .toggleStyle(.button)
+                .accessibilityLabel("Fill")
             Button { showingBrush = true } label: {
                 Label(BrushPanel.names[Int(model.kind)], systemImage: "paintbrush.pointed")
             }
@@ -254,9 +307,21 @@ struct ContentView: View {
             .popover(isPresented: $showingLayers) { LayersPanel(model: model) }
             Text("Size")
             Slider(value: $model.brushSize, in: 2...240).frame(width: 180)
+                .accessibilityLabel("Size")
             Text("Opacity")
             Slider(value: $model.opacity, in: 0.05...1).frame(width: 140)
+                .accessibilityLabel("Opacity")
         }
+    }
+
+    private var focusHint: some View {
+        HStack(spacing: 16) {
+            Text("Tap what matters")
+            Button("Done") { model.tool = .draw }
+        }
+        .padding(12)
+        .background(.regularMaterial, in: Capsule())
+        .padding()
     }
 
     private var cropButtons: some View {

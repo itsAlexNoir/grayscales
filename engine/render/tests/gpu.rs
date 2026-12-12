@@ -408,7 +408,10 @@ fn every_brush_looks_the_same_live_and_committed() {
         r.set_layers(doc.layers());
         r.clear_stroke();
         let committed = r.snapshot(&f).unwrap();
-        assert!(differing(&committed, &photo(), 2) > 2000, "{kind:?} drew nothing");
+        assert!(
+            differing(&committed, &photo(), 2) > 2000,
+            "{kind:?} drew nothing"
+        );
         // Built-up coverage rounds at every stamp, on each side its own way.
         let slack = if kind == Kind::Airbrush { 12 } else { 3 };
         assert_eq!(differing(&live, &committed, slack), 0, "{kind:?}");
@@ -430,7 +433,9 @@ fn layers_blend_clip_and_hide_as_on_the_cpu() {
             opacity: 0.8,
             ..Brush::default()
         };
-        line_of(brush, 80.0 + 80.0 * i as f32).0.commit(&mut doc, id);
+        line_of(brush, 80.0 + 80.0 * i as f32)
+            .0
+            .commit(&mut doc, id);
     }
     let props = |blend, opacity, clip| Props {
         blend,

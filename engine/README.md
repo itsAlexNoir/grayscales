@@ -2,11 +2,11 @@
 
 | Crate | Contents |
 |---|---|
-| `core` | Sparse tiled layers, copy-on-write undo, grid geometry |
+| `core` | Sparse tiled layers, copy-on-write undo, grid geometry, selection, fill, PSD writing |
 | `brush` | Smoothing, pressure or speed width, stroke merge, eraser |
-| `analysis` | L* and Rec.601 values, blur, equal and Otsu groups, outlines (CPU) |
+| `analysis` | L* and Rec.601 values, blur, equal and Otsu groups, outlines, shape filters, colour groups (CPU) |
 | `render` | wgpu: value and blur passes, live stroke stamping, compositing |
-| `studio` | Settings, document and stroke shared by every front end |
+| `studio` | Settings, document and stroke shared by every front end; saving, backup, study sheet |
 | `ffi` | C interface for the iPad app (`ffi/include/gs.h`) |
 | `android` | JNI interface for the Android app |
 | `preview` | Mouse-driven desktop harness, not the product UI |

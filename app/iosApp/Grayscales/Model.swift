@@ -6,7 +6,7 @@ final class Model: ObservableObject {
     enum Focus { case off, picking, focused }
 
     /// What a touch on the picture does.
-    enum Tool { case draw, eyedropper, crop }
+    enum Tool { case draw, select, fill, focus, eyedropper, crop }
 
     /// What is done to the selected value group.
     enum SelectMode: Int { case highlight, blink, isolate }
@@ -100,8 +100,44 @@ final class Model: ObservableObject {
     @Published var layers: [Layer] = []
     @Published var activeLayer: UInt32 = 0
     @Published var fadeReference = 0.0
+    /// 0 soft, 1 hard, 2 curved, 3 blocky.
+    @Published var edges: UInt32 = 0
+    /// 1 removes what is around the subject, 2 blurs it.
+    @Published var backgroundMode: UInt32 = 2
+    @Published var focusRadius = 220.0
+    /// Once on, one finger moves the view and only a Pencil draws.
+    @Published var fingersMove = false
+    /// 0 nothing selected, 1 being outlined, 2 lifted.
+    @Published var selection: UInt32 = 0 {
+        didSet { if selection != 2 { (selectionScale, selectionTurn) = (1, 0) } }
+    }
+    @Published var selectionScale = 1.0
+    /// Degrees.
+    @Published var selectionTurn = 0.0
+    @Published var project = Project() {
+        didSet { if !switching && project != oldValue { Library.save(project, for: study.id) } }
+    }
+    /// Set while another study's details are being read.
+    private var switching = false
+    private var lastMark: Date?
     @Published var study = Study(id: Library.recent().first ?? Library.newID()) {
-        didSet { focus = .off }
+        didSet {
+            focus = .off
+            selection = 0
+            lastMark = nil
+            switching = true
+            project = Library.project(study.id)
+            switching = false
+        }
+    }
+
+    /// Counts the time between marks on the picture, leaving out long breaks.
+    private func countTime() {
+        let now = Date()
+        if let lastMark, now.timeIntervalSince(lastMark) < 60 {
+            project.seconds += now.timeIntervalSince(lastMark)
+        }
+        lastMark = now
     }
 
     weak var canvas: CanvasView?
@@ -109,6 +145,9 @@ final class Model: ObservableObject {
     // The controls are remembered; the photo and drawing are the engine's job.
     init() {
         Library.touch(study.id)
+        switching = true
+        project = Library.project(study.id)
+        switching = false
         let d = UserDefaults.standard
         func int(_ key: String) -> Int? { d.object(forKey: key) as? Int }
         func number(_ key: String) -> Double? { d.object(forKey: key) as? Double }
@@ -131,6 +170,8 @@ final class Model: ObservableObject {
         selectMode = int("selectMode").flatMap(SelectMode.init) ?? selectMode
         selectionColour = colour("selectionColour") ?? selectionColour
         keepAwake = flag("keepAwake") ?? keepAwake
+        edges = int("edges").map { UInt32($0) } ?? edges
+        fingersMove = flag("fingersMove") ?? fingersMove
         gridKind = int("gridKind").map { UInt32($0) } ?? gridKind
         columns = int("columns") ?? columns
         rows = int("rows") ?? rows
@@ -186,6 +227,7 @@ final class Model: ObservableObject {
             return Int(c.0) << 16 | Int(c.1) << 8 | Int(c.2)
         }
         let values: [String: Any] = [
+            "edges": Int(edges), "fingersMove": fingersMove,
             "view": Int(view), "groups": groups, "fitted": fitted, "sigma": sigma,
             "lightness": lightness, "outline": Int(outline), "outlineWidth": outlineWidth,
             "palette": Int(palette), "selectMode": selectMode.rawValue,
@@ -211,7 +253,7 @@ final class Model: ObservableObject {
             isolate: selectMode == .isolate, r: c.0, g: c.1, b: c.2,
             brightness: Float(brightness), contrast: Float(contrast),
             saturation: Float(saturation), flip: flip,
-            fade_reference: Float(fadeReference))
+            fade_reference: Float(fadeReference), edges: edges)
     }
 
     /// Singles out a value group, or lets it go.
@@ -240,6 +282,7 @@ final class Model: ObservableObject {
 
     /// Remembers the colour just drawn with.
     func used() {
+        countTime()
         guard !erase else { return }
         let c = Self.bytes(colour)
         let value = Int(c.0) << 16 | Int(c.1) << 8 | Int(c.2)

@@ -84,6 +84,10 @@ private fun App(model: Model) {
     var showingLayers by remember { mutableStateOf(false) }
     var showingColour by remember { mutableStateOf(false) }
     var showingSources by remember { mutableStateOf(false) }
+    var showingProject by remember { mutableStateOf(false) }
+    var showingBackground by remember { mutableStateOf(false) }
+    var showingCamera by remember { mutableStateOf(false) }
+    var tracing by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     val sources = rememberSources(model)
     val context = LocalContext.current
     val view = LocalView.current
@@ -113,34 +117,55 @@ private fun App(model: Model) {
         if (model.tool != Tool.DRAW) model.use(Tool.DRAW) else model.fullScreen = false
     }
 
+    // These take the whole screen; the canvas comes back when they close.
+    if (showingCamera) {
+        LiveValues(model) { showingCamera = false }
+        return
+    }
+    tracing?.let {
+        TraceScreen(it) { tracing = null }
+        return
+    }
+
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         if (!model.fullScreen) {
             Bar {
-                Choices("New", sources + ("Blank page" to { model.blank() }))
-                TextButton({ showingGallery = true }) { Text("Gallery") }
-                listOf("Colour", "Gray", "Values").forEachIndexed { i, name ->
+                Choices(tr(R.string.s_new), sources + (tr(R.string.s_blank_page) to { model.blank() }))
+                TextButton({ showingGallery = true }) { Text(tr(R.string.s_gallery)) }
+                TextButton({ showingProject = true }) { Text(tr(R.string.s_project)) }
+                listOf(tr(R.string.s_colour), tr(R.string.s_gray), tr(R.string.s_values), tr(R.string.s_groups)).forEachIndexed { i, name ->
                     Chip(name, model.view == i) { model.view = i }
                 }
-                TextButton({ showingValues = true }) { Text("Values") }
-                TextButton({ showingAdjust = true }) { Text("Adjust") }
-                TextButton({ showingGrid = true }) { Text("Grid") }
-                Chip("Eyedropper", model.tool == Tool.EYEDROPPER) {
+                TextButton({ showingValues = true }) { Text(tr(R.string.s_values)) }
+                TextButton({ showingAdjust = true }) { Text(tr(R.string.s_adjust)) }
+                TextButton({ showingGrid = true }) { Text(tr(R.string.s_grid)) }
+                Chip(tr(R.string.s_eyedropper), model.tool == Tool.EYEDROPPER) {
                     model.use(if (model.tool == Tool.EYEDROPPER) Tool.DRAW else Tool.EYEDROPPER)
                 }
                 Choices(
-                    "More",
+                    tr(R.string.s_more),
                     listOf(
-                        (if (model.flip) "Flip back" else "Flip") to { model.flip = !model.flip },
-                        "Fit to screen" to { canvas?.resetView() ?: Unit },
-                        "Replace reference…" to { showingSources = true },
-                        "Crop" to { model.use(Tool.CROP) },
-                        "Full screen" to { model.fullScreen = true },
-                        (if (model.keepAwake) "Let screen sleep" else "Keep screen on") to {
+                        (if (model.flip) tr(R.string.s_flip_back) else tr(R.string.s_flip)) to { model.flip = !model.flip },
+                        tr(R.string.s_fit_to_screen) to { canvas?.resetView() ?: Unit },
+                        tr(R.string.s_replace_reference) to { showingSources = true },
+                        tr(R.string.s_background) to { showingBackground = true },
+                        tr(R.string.s_live_camera_values) to { showingCamera = true },
+                        tr(R.string.s_trace_on_paper) to { tracing = picture(model) },
+                        tr(R.string.s_study_sheet) to { shareSheet(context, model) },
+                        tr(R.string.s_print_corner_markers) to { shareMarkers(context) },
+                        (if (model.fingersMove) tr(R.string.s_fingers_draw) else tr(R.string.s_fingers_move_the_view)) to {
+                            model.fingersMove = !model.fingersMove
+                        },
+                        tr(R.string.s_crop) to { model.use(Tool.CROP) },
+                        tr(R.string.s_full_screen) to { model.fullScreen = true },
+                        (if (model.keepAwake) tr(R.string.s_let_screen_sleep) else tr(R.string.s_keep_screen_on)) to {
                             model.keepAwake = !model.keepAwake
                         },
-                        "Share image" to { shareImage(context, model) },
+                        tr(R.string.s_share_png) to { shareImage(context, model) },
+                        tr(R.string.s_share_jpeg) to { shareImage(context, model, jpeg = true) },
+                        tr(R.string.s_share_layered_psd) to { sharePsd(context, model) },
                     ) + Paper.entries.map { paper ->
-                        "Print on ${paper.label}" to { sharePdf(context, model, paper) }
+                        tr(R.string.s_print_on_1_s, paper.shown) to { sharePdf(context, model, paper) }
                     },
                 )
             }
@@ -155,9 +180,9 @@ private fun App(model: Model) {
                     }) {
                         Text(
                             when (model.focus) {
-                                Focus.OFF -> "Focus cell"
-                                Focus.PICKING -> "Tap a cell"
-                                Focus.FOCUSED -> "Show all"
+                                Focus.OFF -> tr(R.string.s_focus_cell)
+                                Focus.PICKING -> tr(R.string.s_tap_a_cell)
+                                Focus.FOCUSED -> tr(R.string.s_show_all)
                             }
                         )
                     }
@@ -166,12 +191,12 @@ private fun App(model: Model) {
                     }
                 }
             }
-            if (model.view == 2) ValueStrip(model)
+            if (model.view >= 2) ValueStrip(model)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             AndroidView(
                 factory = { CanvasView(it, model).also { view -> canvas = view } },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().said(tr(R.string.s_canvas)),
                 // Reading the model in update() makes this run again when it changes.
                 update = { it.update() },
             )
@@ -188,36 +213,55 @@ private fun App(model: Model) {
                         Modifier.padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Drag a rectangle")
-                        TextButton({ model.use(Tool.DRAW) }) { Text("Cancel") }
-                        TextButton({ model.crop() }, enabled = model.hasCrop) { Text("Crop") }
+                        Text(tr(R.string.s_drag_a_rectangle))
+                        TextButton({ model.use(Tool.DRAW) }) { Text(tr(R.string.s_cancel)) }
+                        TextButton({ model.crop() }, enabled = model.hasCrop) { Text(tr(R.string.s_crop)) }
                     }
                 }
             }
+            if (model.tool == Tool.FOCUS) {
+                Surface(Modifier.align(Alignment.BottomCenter).padding(12.dp), shape = CircleShape) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(tr(R.string.s_tap_what_matters))
+                        TextButton({ model.use(Tool.DRAW) }) { Text(tr(R.string.s_done)) }
+                    }
+                }
+            }
+            if (model.tool == Tool.SELECT) {
+                SelectionPanel(model, canvas, Modifier.align(Alignment.BottomCenter).padding(12.dp))
+            }
             if (model.fullScreen) {
                 TextButton({ model.fullScreen = false }, Modifier.align(Alignment.TopEnd)) {
-                    Text("Exit full screen")
+                    Text(tr(R.string.s_exit_full_screen))
                 }
             }
         }
         if (!model.fullScreen) {
             Bar {
-                TextButton({ canvas?.undo(false) }) { Text("Undo") }
-                TextButton({ canvas?.undo(true) }) { Text("Redo") }
-                Chip("Eraser", model.erase) { model.erase = !model.erase }
+                TextButton({ canvas?.undo(false) }) { Text(tr(R.string.s_undo)) }
+                TextButton({ canvas?.undo(true) }) { Text(tr(R.string.s_redo)) }
+                Chip(tr(R.string.s_eraser), model.erase) { model.erase = !model.erase }
+                listOf(tr(R.string.s_select) to Tool.SELECT, tr(R.string.s_fill) to Tool.FILL).forEach { (name, tool) ->
+                    Chip(name, model.tool == tool) {
+                        model.use(if (model.tool == tool) Tool.DRAW else tool)
+                    }
+                }
                 TextButton({ showingBrush = true }) { Text(brushNames[model.kind]) }
-                TextButton({ showingLayers = true }) { Text("Layers") }
-                TextButton({ showingColour = true }) { Text("Colour") }
+                TextButton({ showingLayers = true }) { Text(tr(R.string.s_layers)) }
+                TextButton({ showingColour = true }) { Text(tr(R.string.s_colour)) }
                 (model.recent.take(4) + colours).distinct().forEach {
                     Swatch(it, model.colour == it) {
                         model.colour = it
                         model.erase = false
                     }
                 }
-                Text("Size")
-                Slider(model.brushSize, { model.brushSize = it }, Modifier.width(160.dp), valueRange = 2f..240f)
-                Text("Opacity")
-                Slider(model.opacity, { model.opacity = it }, Modifier.width(140.dp), valueRange = 0.05f..1f)
+                Text(tr(R.string.s_size))
+                Slider(model.brushSize, { model.brushSize = it }, Modifier.width(160.dp).said(tr(R.string.s_size)), valueRange = 2f..240f)
+                Text(tr(R.string.s_opacity))
+                Slider(model.opacity, { model.opacity = it }, Modifier.width(140.dp).said(tr(R.string.s_opacity)), valueRange = 0.05f..1f)
             }
         }
     }
@@ -228,8 +272,10 @@ private fun App(model: Model) {
     if (showingBrush) BrushSheet(model) { showingBrush = false }
     if (showingLayers) LayersSheet(model, canvas) { showingLayers = false }
     if (showingColour) ColourSheet(model) { showingColour = false }
+    if (showingBackground) BackgroundSheet(model) { showingBackground = false }
+    if (showingProject) ProjectSheet(model) { showingProject = false }
     if (showingSources) {
-        Sheet("Replace reference", { showingSources = false }) {
+        Sheet(tr(R.string.s_replace_reference_2), { showingSources = false }) {
             sources.forEach { (name, open) ->
                 TextButton({
                     showingSources = false
@@ -277,9 +323,9 @@ fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 fun Stepper(label: String, value: Int, range: IntRange, set: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton({ set(value - 1) }, enabled = value > range.first) { Text("−") }
+        TextButton({ set(value - 1) }, Modifier.said(tr(R.string.s_decrease)), enabled = value > range.first) { Text("−") }
         Text(label)
-        TextButton({ set(value + 1) }, enabled = value < range.last) { Text("+") }
+        TextButton({ set(value + 1) }, Modifier.said(tr(R.string.s_increase)), enabled = value < range.last) { Text("+") }
     }
 }
 
@@ -290,6 +336,7 @@ fun Swatch(rgb: Int, selected: Boolean, onClick: () -> Unit) {
             .background(Color(0xff000000 or rgb.toLong()), CircleShape)
             .border(if (selected) 3.dp else 1.dp, if (selected) Color.Cyan else Color.Gray, CircleShape)
             .clickable(onClick = onClick)
+            .said(tr(R.string.s_colour_1_s, "#%06X".format(rgb)))
     )
 }
 
@@ -307,35 +354,35 @@ private fun GridSheet(model: Model, dismiss: () -> Unit) {
                 change()
             }
             Bar {
-                listOf("Off", "Columns & rows", "Squares").forEachIndexed { i, name ->
+                listOf(tr(R.string.s_off), tr(R.string.s_columns_rows), tr(R.string.s_squares)).forEachIndexed { i, name ->
                     Chip(name, model.gridKind == i) { cells { model.gridKind = i } }
                 }
             }
             if (model.gridKind == 1) {
-                Stepper("Columns: ${model.columns}", model.columns, 1..40) { cells { model.columns = it } }
-                Stepper("Rows: ${model.rows}", model.rows, 1..40) { cells { model.rows = it } }
+                Stepper(tr(R.string.s_columns_1_d, model.columns), model.columns, 1..40) { cells { model.columns = it } }
+                Stepper(tr(R.string.s_rows_1_d, model.rows), model.rows, 1..40) { cells { model.rows = it } }
             } else if (model.gridKind == 2) {
-                Stepper("Squares on short side: ${model.squares}", model.squares, 2..40) {
+                Stepper(tr(R.string.s_squares_on_short_side_1_d, model.squares), model.squares, 2..40) {
                     cells { model.squares = it }
                 }
             }
             if (model.gridKind != 0) {
                 Bar {
-                    Chip("Diagonals", model.diagonals) { model.diagonals = !model.diagonals }
-                    Chip("Cell labels", model.labels) { model.labels = !model.labels }
+                    Chip(tr(R.string.s_diagonals), model.diagonals) { model.diagonals = !model.diagonals }
+                    Chip(tr(R.string.s_cell_labels), model.labels) { model.labels = !model.labels }
                 }
                 Bar {
-                    Text("Line colour")
+                    Text(tr(R.string.s_line_colour))
                     colours.forEach { Swatch(it, model.gridColor == it) { model.gridColor = it } }
                 }
-                Text("Thickness")
-                Slider(model.gridWidth, { model.gridWidth = it }, valueRange = 1f..10f)
-                Text("Opacity")
-                Slider(model.gridOpacity, { model.gridOpacity = it }, valueRange = 0.1f..1f)
-                Text("Focused cell")
+                Text(tr(R.string.s_thickness))
+                Slider(model.gridWidth, { model.gridWidth = it }, modifier = Modifier.said(tr(R.string.s_thickness)), valueRange = 1f..10f)
+                Text(tr(R.string.s_opacity))
+                Slider(model.gridOpacity, { model.gridOpacity = it }, modifier = Modifier.said(tr(R.string.s_opacity)), valueRange = 0.1f..1f)
+                Text(tr(R.string.s_focused_cell))
                 Bar {
-                    Chip("Zoom to it", model.zoomToCell) { model.zoomToCell = !model.zoomToCell }
-                    Chip("Hide the others", model.hideOthers) { model.hideOthers = !model.hideOthers }
+                    Chip(tr(R.string.s_zoom_to_it), model.zoomToCell) { model.zoomToCell = !model.zoomToCell }
+                    Chip(tr(R.string.s_hide_the_others), model.hideOthers) { model.hideOthers = !model.hideOthers }
                 }
             }
         }

@@ -4,9 +4,9 @@
 //! the committed paint, plus the coverage of the stroke in progress.
 
 pub use gs_analysis::Adjust;
-pub use gs_core::{Blend, Props};
 use gs_analysis::Measure;
 pub use gs_brush::{Stamp, Tip};
+pub use gs_core::{Blend, Props, Tile};
 use gs_core::{Layer, MAX_LAYERS, TILE, TILE_BYTES, TileKey};
 
 const VALUE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
@@ -490,6 +490,31 @@ impl Renderer {
         }
     }
 
+    /// Shows values worked out on the CPU instead of by `analyse`, until the
+    /// next call of it. `block` is how many canvas pixels each value covers, and
+    /// `data` holds one for each block, row by row.
+    pub fn set_values(&mut self, block: u32, data: &[u8]) {
+        let block = block.max(1);
+        let (w, h) = (self.width.div_ceil(block), self.height.div_ceil(block));
+        assert_eq!(data.len(), (w * h) as usize);
+        if block != self.values.block {
+            self.values = Values {
+                block,
+                targets: std::array::from_fn(|_| texture(&self.device, w, h, VALUE_FORMAT)),
+            };
+        }
+        self.queue.write_texture(
+            self.values.targets[0].as_image_copy(),
+            data,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w),
+                rows_per_image: None,
+            },
+            extent(w, h),
+        );
+    }
+
     /// Replaces the photo with another of the same size. Call `analyse` after.
     pub fn set_photo(&self, photo_rgba: &[u8]) {
         assert_eq!(photo_rgba.len(), (self.width * self.height * 4) as usize);
@@ -507,32 +532,42 @@ impl Renderer {
 
     /// Copies committed paint to the GPU for the given tiles of one layer.
     pub fn upload_paint(&self, index: usize, layer: &Layer, keys: &[TileKey]) {
-        if index >= self.paint_layers as usize {
+        let blank = vec![0; TILE_BYTES];
+        for &key in keys {
+            let bytes = layer.tile(key).map_or(&blank[..], |tile| &tile.0);
+            self.upload_tile(index, key, bytes);
+        }
+    }
+
+    fn upload_tile(&self, index: usize, (tx, ty): TileKey, bytes: &[u8]) {
+        let t = TILE as u32;
+        let (x, y) = (tx * t, ty * t);
+        if index >= self.paint_layers as usize || x >= self.width || y >= self.height {
             return;
         }
-        let blank = vec![0; TILE_BYTES];
-        let t = TILE as u32;
-        for &(tx, ty) in keys {
-            let (x, y) = (tx * t, ty * t);
-            if x >= self.width || y >= self.height {
-                continue;
-            }
-            let mut to = self.paint.as_image_copy();
-            to.origin = wgpu::Origin3d {
-                x,
-                y,
-                z: index as u32,
-            };
-            self.queue.write_texture(
-                to,
-                layer.tile((tx, ty)).map_or(&blank[..], |tile| &tile.0),
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(t * 4),
-                    rows_per_image: None,
-                },
-                extent(t.min(self.width - x), t.min(self.height - y)),
-            );
+        let mut to = self.paint.as_image_copy();
+        to.origin = wgpu::Origin3d {
+            x,
+            y,
+            z: index as u32,
+        };
+        self.queue.write_texture(
+            to,
+            bytes,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(t * 4),
+                rows_per_image: None,
+            },
+            extent(t.min(self.width - x), t.min(self.height - y)),
+        );
+    }
+
+    /// Shows other tiles in place of a layer's own, as while moving a part of
+    /// it. `upload_paint` puts the layer's own back.
+    pub fn upload_tiles(&self, index: usize, tiles: &[(TileKey, Tile)]) {
+        for (key, tile) in tiles {
+            self.upload_tile(index, *key, &tile.0);
         }
     }
 

@@ -59,7 +59,8 @@ fun ValueStrip(model: Model) {
                         )
                 )
                 Text(
-                    if (info.colours.size > 6) "${group + 1}"
+                    // Colour groups have no range of values to name.
+                    if (info.colours.size > 6 || model.view == 3) "${group + 1}"
                     else "${group + 1} · ${low * 100 / 255}–${high * 100 / 255}%",
                     style = MaterialTheme.typography.labelSmall,
                     textAlign = TextAlign.Center,
@@ -86,52 +87,59 @@ fun Sheet(title: String, dismiss: () -> Unit, content: @Composable ColumnScope.(
 
 @Composable
 fun ValuesSheet(model: Model, canvas: CanvasView?, dismiss: () -> Unit) {
-    Sheet("Values", dismiss) {
-        Stepper("${model.groups} values", model.groups, 2..12) {
+    Sheet(tr(R.string.s_values), dismiss) {
+        Stepper(tr(R.string.s_1_d_values, model.groups), model.groups, 2..12) {
             model.groups = it
             model.selected = -1
         }
-        Text("Simplify")
-        Slider(model.sigma, { model.sigma = it }, valueRange = 0f..45f)
+        Text(tr(R.string.s_simplify))
+        Slider(model.sigma, { model.sigma = it }, modifier = Modifier.said(tr(R.string.s_simplify)), valueRange = 0f..45f)
+        Text(tr(R.string.s_edges))
         Bar {
-            Chip("Fit to the picture", model.fitted) { model.fitted = !model.fitted }
+            listOf(tr(R.string.s_soft), tr(R.string.s_hard), tr(R.string.s_curved), tr(R.string.s_blocky)).forEachIndexed { i, name ->
+                Chip(name, model.edges == i) { model.edges = i }
+            }
+        }
+        Bar {
+            Chip(tr(R.string.s_fit_to_the_picture), model.fitted) { model.fitted = !model.fitted }
             Chip("L*", model.lightness) { model.lightness = !model.lightness }
         }
         val info = model.info
         Histogram(info)
         info.cuts.forEachIndexed { i, cut ->
-            Text("Border ${i + 1}|${i + 2}: ${cut * 100 / 255}%")
-            Slider(cut.toFloat(), { canvas?.setCut(i, it.toInt()) }, valueRange = 1f..255f)
+            val name = tr(R.string.s_border_1_d_2_d_3_d, i + 1, i + 2, cut * 100 / 255)
+            Text(name)
+            Slider(modifier = Modifier.said(name), value = cut.toFloat(), onValueChange = { canvas?.setCut(i, it.toInt()) }, valueRange = 1f..255f)
         }
-        TextButton({ canvas?.resetCuts() }) { Text("Reset scale") }
+        TextButton({ canvas?.resetCuts() }) { Text(tr(R.string.s_reset_scale)) }
 
-        Text("Show the selected value by")
+        Text(tr(R.string.s_show_the_selected_value_by))
         Bar {
-            listOf("Colour", "Blinking", "Hiding the rest").forEachIndexed { i, name ->
+            listOf(tr(R.string.s_colour), tr(R.string.s_blinking), tr(R.string.s_hiding_the_rest)).forEachIndexed { i, name ->
                 Chip(name, model.selectMode == i) { model.selectMode = i }
             }
         }
         Bar {
-            Text("Selection colour")
+            Text(tr(R.string.s_selection_colour))
             listOf(0xff4632, 0x2878ff, 0x28c850, 0xffd200, 0xc83cdc).forEach {
                 Swatch(it, model.selectionColour == it) { model.selectionColour = it }
             }
         }
-        Text("Palette")
+        Text(tr(R.string.s_palette))
         Bar {
-            listOf("Grays", "Sepia", "Cool", "Hues").forEachIndexed { i, name ->
+            listOf(tr(R.string.s_grays), tr(R.string.s_sepia), tr(R.string.s_cool), tr(R.string.s_hues)).forEachIndexed { i, name ->
                 Chip(name, model.palette == i) { model.palette = i }
             }
         }
-        Text("Outlines")
+        Text(tr(R.string.s_outlines))
         Bar {
-            listOf("Off", "Over values", "Lines only", "Inverted").forEachIndexed { i, name ->
+            listOf(tr(R.string.s_off), tr(R.string.s_over_values), tr(R.string.s_lines_only), tr(R.string.s_inverted)).forEachIndexed { i, name ->
                 Chip(name, model.outline == i) { model.outline = i }
             }
         }
         if (model.outline != 0) {
-            Text("Line width")
-            Slider(model.outlineWidth, { model.outlineWidth = it }, valueRange = 1f..8f)
+            Text(tr(R.string.s_line_width))
+            Slider(model.outlineWidth, { model.outlineWidth = it }, modifier = Modifier.said(tr(R.string.s_line_width)), valueRange = 1f..8f)
         }
     }
 }
@@ -153,20 +161,20 @@ private fun Histogram(info: Info) {
 
 @Composable
 fun AdjustSheet(model: Model, dismiss: () -> Unit) {
-    Sheet("Adjust", dismiss) {
-        Text("Brightness")
-        Slider(model.brightness, { model.brightness = it }, valueRange = -0.5f..0.5f)
-        Text("Contrast")
-        Slider(model.contrast, { model.contrast = it }, valueRange = 0.5f..2f)
-        Text("Saturation")
-        Slider(model.saturation, { model.saturation = it }, valueRange = 0f..2f)
+    Sheet(tr(R.string.s_adjust), dismiss) {
+        Text(tr(R.string.s_brightness))
+        Slider(model.brightness, { model.brightness = it }, modifier = Modifier.said(tr(R.string.s_brightness)), valueRange = -0.5f..0.5f)
+        Text(tr(R.string.s_contrast))
+        Slider(model.contrast, { model.contrast = it }, modifier = Modifier.said(tr(R.string.s_contrast)), valueRange = 0.5f..2f)
+        Text(tr(R.string.s_saturation))
+        Slider(model.saturation, { model.saturation = it }, modifier = Modifier.said(tr(R.string.s_saturation)), valueRange = 0f..2f)
         TextButton({
             model.brightness = 0f
             model.contrast = 1f
             model.saturation = 1f
-        }) { Text("Reset") }
-        Text("Fade the photo, for tracing")
-        Slider(model.fadeReference, { model.fadeReference = it })
+        }) { Text(tr(R.string.s_reset)) }
+        Text(tr(R.string.s_fade_the_photo_for_tracing))
+        Slider(model.fadeReference, { model.fadeReference = it }, modifier = Modifier.said(tr(R.string.s_fade_the_photo_for_tracing)))
     }
 }
 
@@ -182,10 +190,10 @@ fun PickCard(pick: Pick, modifier: Modifier, draw: () -> Unit) {
         Row(Modifier.padding(10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Box(Modifier.size(44.dp).background(opaque(rgb), RoundedCornerShape(6.dp)))
             Column {
-                Text("Value ${pick.value}% · group ${pick.group + 1}")
+                Text(tr(R.string.s_value_1_d_group_2_d, pick.value, pick.group + 1))
                 Text("#%06X  RGB %d %d %d".format(rgb, r, g, b))
                 Text("HSB ${hsv[0].toInt()}° ${(hsv[1] * 100).toInt()}% ${(hsv[2] * 100).toInt()}%")
-                TextButton(draw) { Text("Draw with this colour") }
+                TextButton(draw) { Text(tr(R.string.s_draw_with_this_colour)) }
             }
         }
     }
@@ -193,25 +201,25 @@ fun PickCard(pick: Pick, modifier: Modifier, draw: () -> Unit) {
 
 @Composable
 fun BrushSheet(model: Model, dismiss: () -> Unit) {
-    Sheet("Brush", dismiss) {
+    Sheet(tr(R.string.s_brush), dismiss) {
         Bar {
             brushNames.forEachIndexed { i, name -> Chip(name, model.kind == i) { model.useBrush(i) } }
         }
         Bar {
-            listOf("Solid", "Dashed", "Dotted").forEachIndexed { i, name ->
+            listOf(tr(R.string.s_solid), tr(R.string.s_dashed), tr(R.string.s_dotted)).forEachIndexed { i, name ->
                 Chip(name, model.pattern == i) { model.pattern = i }
             }
-            Chip("Straight lines", model.straight) { model.straight = !model.straight }
+            Chip(tr(R.string.s_straight_lines), model.straight) { model.straight = !model.straight }
         }
-        Text("Smoothing")
-        Slider(model.smoothing, { model.smoothing = it }, valueRange = 0f..0.9f)
+        Text(tr(R.string.s_smoothing))
+        Slider(model.smoothing, { model.smoothing = it }, modifier = Modifier.said(tr(R.string.s_smoothing)), valueRange = 0f..0.9f)
         // Lower reaches full width with a lighter press.
-        Text("Pressure firmness")
-        Slider(model.curve, { model.curve = it }, valueRange = 0.4f..2.5f)
-        Text("Symmetry")
+        Text(tr(R.string.s_pressure_firmness))
+        Slider(model.curve, { model.curve = it }, modifier = Modifier.said(tr(R.string.s_pressure_firmness)), valueRange = 0.4f..2.5f)
+        Text(tr(R.string.s_symmetry))
         Bar {
-            Chip("Left and right", model.mirrorAcross) { model.mirrorAcross = !model.mirrorAcross }
-            Chip("Top and bottom", model.mirrorDown) { model.mirrorDown = !model.mirrorDown }
+            Chip(tr(R.string.s_left_and_right), model.mirrorAcross) { model.mirrorAcross = !model.mirrorAcross }
+            Chip(tr(R.string.s_top_and_bottom), model.mirrorDown) { model.mirrorDown = !model.mirrorDown }
         }
     }
 }
@@ -219,34 +227,34 @@ fun BrushSheet(model: Model, dismiss: () -> Unit) {
 /** The drawing's layers, top one first. */
 @Composable
 fun LayersSheet(model: Model, canvas: CanvasView?, dismiss: () -> Unit) {
-    Sheet("Layers", dismiss) {
+    Sheet(tr(R.string.s_layers), dismiss) {
         model.layers.withIndex().reversed().forEach { (i, layer) ->
             val marks = listOfNotNull(
-                "locked".takeIf { layer.locked },
-                "clipped".takeIf { layer.clip },
-                "hidden".takeIf { !layer.visible },
+                tr(R.string.s_locked).takeIf { layer.locked },
+                tr(R.string.s_clipped).takeIf { layer.clip },
+                tr(R.string.s_hidden).takeIf { !layer.visible },
             ).joinToString(", ")
-            Chip("Layer ${i + 1}" + if (marks.isEmpty()) "" else " · $marks", layer.id == model.activeLayer) {
+            Chip(tr(R.string.s_layer_1_d, i + 1) + if (marks.isEmpty()) "" else " · $marks", layer.id == model.activeLayer) {
                 canvas?.selectLayer(layer.id)
             }
         }
         Bar {
-            listOf("Add" to 0, "Duplicate" to 1, "Up" to 3, "Down" to 4, "Merge down" to 5, "Delete" to 2)
+            listOf(tr(R.string.s_add) to 0, tr(R.string.s_duplicate) to 1, tr(R.string.s_up) to 3, tr(R.string.s_down) to 4, tr(R.string.s_merge_down) to 5, tr(R.string.s_delete) to 2)
                 .forEach { (name, action) -> TextButton({ canvas?.layerAction(action) }) { Text(name) } }
         }
         val layer = model.layers.firstOrNull { it.id == model.activeLayer } ?: return@Sheet
         Bar {
-            Chip("Visible", layer.visible) { canvas?.setLayer(layer.copy(visible = !layer.visible)) }
-            Chip("Locked", layer.locked) { canvas?.setLayer(layer.copy(locked = !layer.locked)) }
-            Chip("Clip below", layer.clip) { canvas?.setLayer(layer.copy(clip = !layer.clip)) }
+            Chip(tr(R.string.s_visible), layer.visible) { canvas?.setLayer(layer.copy(visible = !layer.visible)) }
+            Chip(tr(R.string.s_locked_2), layer.locked) { canvas?.setLayer(layer.copy(locked = !layer.locked)) }
+            Chip(tr(R.string.s_clip_below), layer.clip) { canvas?.setLayer(layer.copy(clip = !layer.clip)) }
         }
         Bar {
-            listOf("Normal", "Multiply", "Screen", "Overlay").forEachIndexed { i, name ->
+            listOf(tr(R.string.s_normal), tr(R.string.s_multiply), tr(R.string.s_screen), tr(R.string.s_overlay)).forEachIndexed { i, name ->
                 Chip(name, layer.blend == i) { canvas?.setLayer(layer.copy(blend = i)) }
             }
         }
-        Text("Opacity")
-        Slider(layer.opacity, { canvas?.setLayer(layer.copy(opacity = it)) })
+        Text(tr(R.string.s_opacity))
+        Slider(layer.opacity, { canvas?.setLayer(layer.copy(opacity = it)) }, modifier = Modifier.said(tr(R.string.s_opacity)))
     }
 }
 
@@ -264,11 +272,11 @@ fun ColourSheet(model: Model, dismiss: () -> Unit) {
         model.colour = AndroidColor.HSVToColor(floatArrayOf(h, s, v)) and 0xffffff
         model.erase = false
     }
-    Sheet("Colour", dismiss) {
+    Sheet(tr(R.string.s_colour), dismiss) {
         Box(Modifier.fillMaxWidth().height(44.dp).background(opaque(model.colour), RoundedCornerShape(8.dp)))
-        listOf("Hue" to 360f, "Saturation" to 1f, "Brightness" to 1f).forEachIndexed { i, (name, top) ->
+        listOf(tr(R.string.s_hue) to 360f, tr(R.string.s_saturation) to 1f, tr(R.string.s_brightness) to 1f).forEachIndexed { i, (name, top) ->
             Text(name)
-            Slider(hsv[i].floatValue, {
+            Slider(modifier = Modifier.said(name), value = hsv[i].floatValue, onValueChange = {
                 hsv[i].floatValue = it
                 apply()
             }, valueRange = 0f..top)

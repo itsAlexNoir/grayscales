@@ -18,7 +18,11 @@ struct ValueStrip: View {
                                 RoundedRectangle(cornerRadius: 4).stroke(
                                     model.selected == group ? Color.accentColor : .gray,
                                     lineWidth: model.selected == group ? 3 : 0.5))
-                        Text("\(group + 1) · \(low * 100 / 255)–\(high * 100 / 255)%")
+                        // Colour groups have no range of values to name.
+                        Text(
+                            model.view == 3
+                                ? "\(group + 1)"
+                                : "\(group + 1) · \(low * 100 / 255)–\(high * 100 / 255)%")
                             .font(.caption2).foregroundStyle(.secondary)
                             .lineLimit(1).minimumScaleFactor(0.5)
                     }
@@ -40,6 +44,12 @@ struct ValuesPanel: View {
             Section("Groups") {
                 Stepper("\(model.groups) values", value: $model.groups, in: 2...12)
                 LabeledContent("Simplify") { Slider(value: $model.sigma, in: 0...45) }
+                Picker("Edges", selection: $model.edges) {
+                    Text("Soft").tag(UInt32(0))
+                    Text("Hard").tag(UInt32(1))
+                    Text("Curved").tag(UInt32(2))
+                    Text("Blocky").tag(UInt32(3))
+                }
                 Toggle("Fit to the picture", isOn: $model.fitted)
                 Toggle("Perceived lightness (L*)", isOn: $model.lightness)
             }
@@ -169,7 +179,12 @@ struct PickCard: View {
 
 
 struct BrushPanel: View {
-    static let names = ["Ink", "Pencil", "Marker", "Airbrush"]
+    static let names = [
+        String(localized: "Ink"),
+        String(localized: "Pencil"),
+        String(localized: "Marker"),
+        String(localized: "Airbrush"),
+    ]
     @ObservedObject var model: Model
 
     var body: some View {
@@ -260,7 +275,7 @@ struct LayersPanel: View {
         .frame(minWidth: 380, minHeight: 620)
     }
 
-    private func action(_ icon: String, _ label: String, _ number: UInt32) -> some View {
+    private func action(_ icon: String, _ label: LocalizedStringKey, _ number: UInt32) -> some View {
         Button { model.canvas?.layerAction(number) } label: { Image(systemName: icon) }
             .accessibilityLabel(label)
     }

@@ -14,14 +14,24 @@ Everything runs on the device. There are no accounts and no servers.
 
 **Value study**
 
-- View the photo in colour, in gray or grouped into values
+- View the photo in colour, in gray, grouped into values or grouped into colours
 - Fit the groups to the photo or space them equally, and simplify the shapes
+- Shape edges that are soft, hard, curved or blocky
 - Move the borders between values by hand, with a histogram as a guide
 - Highlight one value, make it blink or show it alone
 - Palettes: grays, sepia, cool and hues
 - Outlines over the picture, on their own or inverted, with adjustable width
 - Brightness, contrast and saturation
 - Eyedropper that reports the colour, lightness and value group of a point
+- Blur or remove the background, around a subject found by the system or around the points you tap
+- Study sheet with the photo, a notan, three values and six values on one page
+
+**Camera and tracing**
+
+- See the camera live in values and start a study from what you see
+- Lay the picture over the camera to trace onto paper, with the device on a stand
+- Anchor the picture to a table with AR (ARKit or ARCore), using the four corners of the paper
+- Print corner markers that help AR hold on to blank paper
 
 **Grid**
 
@@ -31,20 +41,23 @@ Everything runs on the device. There are no accounts and no servers.
 
 **Drawing**
 
-- Brush with variable width, using pen pressure where the device reports it
-- Colour, size, opacity and eraser
-- Undo and redo, also by tapping with two or three fingers
-- Once a pen has been used, fingers no longer draw
+- Ink, pencil, marker and airbrush, with width from pen pressure or drawing speed
+- Solid, dashed and dotted strokes, smoothing, straight lines and mirroring
+- Layers with opacity, blend modes, clipping and locking
+- Selection that you can move, scale, turn or delete, and fill inside your lines
+- Pinch to zoom and rotate; tap with two fingers to undo and three to redo
+- Once a pen has been used, fingers no longer draw, or set fingers to move the view
 
 **Studies**
 
-- Start from your photo library, a file or the camera
-- Each study is saved as you work and listed in a gallery of recent studies
+- Start from your photo library, a file, the camera or a blank page
+- Each study is saved as you work and listed in a gallery
+- Projects with a title, description, status, collection, time worked and progress photos
 - Flip the picture to check your drawing, or crop it into a new study
-- Share it as an image, or as an A4, A3 or Letter PDF with the grid cell size in centimetres
+- Share it as PNG, JPEG or layered PSD, or as an A4, A3 or Letter PDF with the grid cell size in centimetres
+- Back up every study to one file, and restore it
 - Full screen, and an option to keep the screen on
-
-There is no pinch zoom or panning yet.
+- English and Spanish
 
 ## How it is built
 
@@ -116,9 +129,13 @@ The rendering tests need a real GPU.
 ## What has been tested
 
 - The engine has automated tests.
-- The Android app has been run in an emulator, not yet on a physical phone.
-- The iPad app has been installed on an iPad Air (3rd generation). Its newest controls have not been tried on the device.
-- Pen latency has not been measured.
+- The Android app has been run in an emulator, not yet on a physical phone. AR and the subject finder could not be tried there.
+- The iPad app builds and opens in the simulator. An earlier version ran on an iPad Air (3rd generation); the newest features have not been tried on the device.
+- Pen latency and memory use have not been measured.
+
+## Privacy
+
+Pictures and drawings stay on the device ([details](PRIVACY.md)). On Android, the subject finder's model is downloaded by Google Play services, and Google's ML Kit and ARCore libraries need the internet permission and may send usage diagnostics to Google. The system's own device backup may include your studies if you have it turned on.
 
 ## Licence
 

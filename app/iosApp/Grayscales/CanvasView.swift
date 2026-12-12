@@ -16,6 +16,18 @@ final class CanvasView: UIView {
     var onInfo: ((Model.Info) -> Void)?
     var onLayers: (([Model.Layer], UInt32) -> Void)?
     var onStroke: (() -> Void)?
+    var onSelection: ((UInt32) -> Void)?
+    /// The size and angle chosen for lifted paint.
+    private var chosen: (scale: Float, turn: Float) = (1, 0)
+    /// Where a fill tap or a selection drag was last.
+    private var last = CGPoint.zero
+    private var tapped = false
+    /// One finger moves the view instead of drawing.
+    private var fingersMove = false
+    /// How a tap with the focus tool treats the rest of the picture.
+    private var focusRadius: Float = 220
+    private var backgroundMode: UInt32 = 2
+    private var shifted = false
     var onPick: ((Model.Pick?) -> Void)?
     var onCrop: ((Bool) -> Void)?
     /// Called when a tap picks a cell.
@@ -42,7 +54,13 @@ final class CanvasView: UIView {
             tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
             addGestureRecognizer(tap)
         }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(shortOfMemory),
+            name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
     }
+
+    /// Lets undo history go when the system wants memory back.
+    @objc private func shortOfMemory() { gs_trim_memory(engine) }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
@@ -175,6 +193,58 @@ final class CanvasView: UIView {
         gs_render(engine)
     }
 
+    func setFocusing(fingersMove: Bool, radius: Double, mode: UInt32) {
+        self.fingersMove = fingersMove
+        focusRadius = Float(radius)
+        backgroundMode = mode
+    }
+
+    func clearBackground() {
+        gs_clear_background(engine)
+        reportInfo()
+        gs_render(engine)
+    }
+
+    /// Asks the system for the subject and keeps it sharp. `done` says whether
+    /// there was one.
+    func findSubject(mode: UInt32, done: @escaping (Bool) -> Void) {
+        var w: UInt32 = 0
+        var h: UInt32 = 0
+        gs_image_size(engine, &w, &h)
+        var rgba = [UInt8](repeating: 0, count: Int(w) * Int(h) * 4)
+        guard !rgba.isEmpty, gs_photo(engine, &rgba) else { return done(false) }
+        let asked = study
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let mask = subjectMask(rgba: rgba, width: Int(w), height: Int(h))
+            DispatchQueue.main.async {
+                // Another study may be on screen by now.
+                guard let self, self.study == asked, let mask, mask.contains(where: { $0 > 0 })
+                else { return done(false) }
+                gs_set_subject(self.engine, mask, w, h, mode)
+                self.reportInfo()
+                gs_render(self.engine)
+                done(true)
+            }
+        }
+    }
+
+    /// The photo, a notan, three and six values on one page.
+    func studySheet() -> UIImage? {
+        var w: UInt32 = 0
+        var h: UInt32 = 0
+        gs_study_sheet(engine, &w, &h, nil)
+        var rgba = [UInt8](repeating: 0, count: Int(w) * Int(h) * 4)
+        guard !rgba.isEmpty else { return nil }
+        gs_study_sheet(engine, &w, &h, &rgba)
+        return Library.image(rgba, width: Int(w), height: Int(h))
+    }
+
+    /// Every study in one file, including what is on screen now.
+    func backup() -> URL? {
+        let url = FileManager.default.temporaryDirectory.appending(path: "grayscales-backup.gsb")
+        return gs_backup(engine, Library.studies, url.path) >= 0 ? url : nil
+    }
+
     /// Writes the marked part as a new study.
     func crop(into folder: String) -> Bool { gs_crop_into(engine, folder) }
 
@@ -186,6 +256,12 @@ final class CanvasView: UIView {
         var rgba = [UInt8](repeating: 0, count: Int(w) * Int(h) * 4)
         guard !rgba.isEmpty, gs_export(engine, &rgba) else { return nil }
         return Library.image(rgba, width: Int(w), height: Int(h))
+    }
+
+    /// The reference and each layer as a Photoshop file.
+    func exportPSD() -> URL? {
+        let url = FileManager.default.temporaryDirectory.appending(path: "study.psd")
+        return gs_export_psd(engine, url.path) ? url : nil
     }
 
     /// Grid cell size in image pixels.
@@ -200,6 +276,7 @@ final class CanvasView: UIView {
         tool: Model.Tool
     ) {
         if tool != self.tool {
+            if self.tool == .select { gs_finish_selection(engine, 0) }
             self.tool = tool
             cropStart = nil
             gs_set_crop(engine, false, 0, 0, 0, 0)
@@ -222,6 +299,84 @@ final class CanvasView: UIView {
         gs_brush(engine, brush)
         if focus == .off { gs_clear_focus(engine) }
         reportInfo()
+        reportSelection()
+        gs_render(engine)
+    }
+
+    private func reportSelection() {
+        let state = gs_selection_state(engine)
+        DispatchQueue.main.async { [onSelection] in onSelection?(state) }
+    }
+
+    /// Applies the size and angle chosen for the lifted paint.
+    func transformSelection(scale: Double, degrees: Double) {
+        chosen = (Float(scale), Float(degrees * .pi / 180))
+        drag(.zero, .zero)
+    }
+
+    /// 0 keep, 1 delete, 2 cancel.
+    func finishSelection(_ how: UInt32) {
+        gs_finish_selection(engine, how)
+        chosen = (1, 0)
+        reportSelection()
+        gs_render(engine)
+    }
+
+    private func drag(_ from: CGPoint, _ to: CGPoint) {
+        let s = contentScaleFactor
+        gs_drag_selection(
+            engine, Float(from.x * s), Float(from.y * s), Float(to.x * s), Float(to.y * s),
+            chosen.scale, chosen.turn)
+        gs_render(engine)
+    }
+
+    private func trace(_ touch: UITouch, _ event: UIEvent?) {
+        let points = (event?.coalescedTouches(for: touch) ?? [touch]).map(sample)
+        gs_trace_selection(engine, points, points.count)
+    }
+
+    private enum Phase { case began, moved, ended }
+
+    /// The selection and fill tools.
+    private func edit(_ touch: UITouch, _ event: UIEvent?, _ phase: Phase) {
+        let point = touch.location(in: self)
+        let pencil = touch.type == .pencil
+        if pencil { hasPencil = true }
+        let state = gs_selection_state(engine)
+        // With a Pencil about, a finger may drag but not outline or fill.
+        if hasPencil && !pencil && state != 2 { return }
+        if tool == .fill {
+            if phase == .began {
+                (last, tapped) = (point, true)
+            } else if hypot(point.x - last.x, point.y - last.y) > 10 {
+                tapped = false
+            }
+            if phase == .ended && tapped {
+                let p = sample(touch)
+                gs_fill(engine, p.x, p.y)
+                onStroke?()
+                gs_render(engine)
+            }
+            return
+        }
+        switch phase {
+        case .began:
+            if state == 1 { gs_finish_selection(engine, 2) }
+            if state != 2 { trace(touch, event) }
+            last = point
+        case .moved:
+            if state == 2 {
+                drag(last, point)
+                last = point
+            } else if state == 1 {
+                trace(touch, event)
+            }
+        case .ended:
+            if state == 1 {
+                gs_lift_selection(engine)
+                reportSelection()
+            }
+        }
         gs_render(engine)
     }
 
@@ -235,6 +390,7 @@ final class CanvasView: UIView {
     func undo(redo: Bool) {
         gs_undo(engine, redo)
         reportLayers()
+        reportSelection()
         gs_render(engine)
     }
 
@@ -352,6 +508,10 @@ final class CanvasView: UIView {
                 }
             }
             if drawing == nil {
+                if gs_selection_state(engine) == 1 {
+                    gs_finish_selection(engine, 2)
+                    gs_render(engine)
+                }
                 if tool == .crop {
                     cropStart = nil
                     gs_set_crop(engine, false, 0, 0, 0, 0)
@@ -366,6 +526,19 @@ final class CanvasView: UIView {
             pinch = nil
         }
         if navigating { return }
+        shifted = false
+        if tool == .select || tool == .fill {
+            if let touch = touches.first, event?.allTouches?.count == 1 {
+                edit(touch, event, .began)
+            }
+            return
+        }
+        if tool == .focus {
+            if let touch = touches.first, event?.allTouches?.count == 1 {
+                (last, tapped) = (touch.location(in: self), true)
+            }
+            return
+        }
         if tool != .draw {
             guard let touch = touches.first else { return }
             if tool == .eyedropper {
@@ -396,7 +569,7 @@ final class CanvasView: UIView {
                     gs_cancel_stroke(engine)
                     drawing = nil
                 }
-            } else if hasPencil {
+            } else if hasPencil || fingersMove {
                 continue
             }
             if drawing == nil {
@@ -413,6 +586,31 @@ final class CanvasView: UIView {
             return
         }
         if navigating { return }
+        if tool == .select || tool == .fill {
+            if let touch = touches.first, event?.allTouches?.count == 1 {
+                edit(touch, event, .moved)
+            }
+            return
+        }
+        if tool == .focus {
+            if let touch = touches.first {
+                let now = touch.location(in: self)
+                if hypot(now.x - last.x, now.y - last.y) > 10 { tapped = false }
+            }
+            return
+        }
+        if tool == .draw, fingersMove, drawing == nil, focus != .picking, fingers.count == 1,
+            let touch = touches.first, touch.type == .direct
+        {
+            let from = touch.previousLocation(in: self)
+            let to = touch.location(in: self)
+            let s = contentScaleFactor
+            gs_navigate(
+                engine, Float(from.x * s), Float(from.y * s), Float(to.x * s), Float(to.y * s), 1, 0)
+            shifted = true
+            gs_render(engine)
+            return
+        }
         if tool != .draw, let touch = touches.first {
             if tool == .eyedropper { pick(touch) } else { crop(to: touch) }
             return
@@ -423,7 +621,29 @@ final class CanvasView: UIView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        let wasNavigating = navigating
         lift(touches)
+        if shifted && fingers.isEmpty {
+            shifted = false
+            gs_settle(engine)
+            gs_render(engine)
+        }
+        if tool == .focus {
+            if !wasNavigating, tapped, let touch = touches.first {
+                tapped = false
+                let p = sample(touch)
+                gs_add_focus_point(engine, p.x, p.y, focusRadius, backgroundMode)
+                reportInfo()
+                gs_render(engine)
+            }
+            return
+        }
+        if tool == .select || tool == .fill {
+            if !wasNavigating, let touch = touches.first, event?.allTouches?.count == 1 {
+                edit(touch, event, .ended)
+            }
+            return
+        }
         guard let touch = drawing, touches.contains(touch) else { return }
         let real = (event?.coalescedTouches(for: touch) ?? [touch]).map(sample)
         gs_draw(engine, real, UInt(real.count))
@@ -435,6 +655,10 @@ final class CanvasView: UIView {
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         lift(touches)
+        if tool == .select && gs_selection_state(engine) == 1 {
+            gs_finish_selection(engine, 2)
+            gs_render(engine)
+        }
         guard let touch = drawing, touches.contains(touch) else { return }
         gs_cancel_stroke(engine)
         drawing = nil
@@ -459,10 +683,15 @@ struct Canvas: UIViewRepresentable {
         }
         view.onStroke = { [weak model] in model?.used() }
         view.onCrop = { [weak model] ok in model?.hasCrop = ok }
+        view.onSelection = { [weak model] state in
+            if model?.selection != state { model?.selection = state }
+        }
         return view
     }
 
     func updateUIView(_ view: CanvasView, context: Context) {
+        view.setFocusing(
+            fingersMove: model.fingersMove, radius: model.focusRadius, mode: model.backgroundMode)
         view.update(
             study: model.study, settings: model.settings, grid: model.grid, brush: model.brush,
             focus: model.focus, tool: model.tool)

@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -25,7 +26,7 @@ import kotlinx.coroutines.withContext
 enum class Focus { OFF, PICKING, FOCUSED }
 
 /** What a touch on the picture does. */
-enum class Tool { DRAW, EYEDROPPER, CROP }
+enum class Tool { DRAW, SELECT, FILL, FOCUS, EYEDROPPER, CROP }
 
 const val HIGHLIGHT = 0
 const val BLINK = 1
@@ -49,7 +50,7 @@ data class LayerInfo(
     val locked: Boolean,
 )
 
-val brushNames = listOf("Ink", "Pencil", "Marker", "Airbrush")
+val brushNames get() = listOf(tr(R.string.s_ink), tr(R.string.s_pencil), tr(R.string.s_marker), tr(R.string.s_airbrush))
 
 /** What the controls change, and the engine's document. */
 class Model(app: Application) : AndroidViewModel(app) {
@@ -111,7 +112,7 @@ class Model(app: Application) : AndroidViewModel(app) {
             outline.toFloat(), outlineWidth, palette.toFloat(),
             (if (shown) selected else -1).toFloat(), flag(selectMode == ISOLATE),
             selectionColour.toFloat(), brightness, contrast, saturation, flag(flip),
-            fadeReference,
+            fadeReference, edges.toFloat(),
         )
     }
 
@@ -135,8 +136,40 @@ class Model(app: Application) : AndroidViewModel(app) {
 
     private val tips = mutableListOf(14f to 1f, 10f to 1f, 40f to 0.45f, 120f to 0.8f)
 
+    /** 0 nothing selected, 1 being outlined, 2 lifted. */
+    var selection by mutableIntStateOf(0)
+    var selectionScale by mutableFloatStateOf(1f)
+    /** Degrees. */
+    var selectionTurn by mutableFloatStateOf(0f)
+
+    fun refreshSelection() {
+        selection = Engine.selectionState(engine)
+        if (selection != 2) {
+            selectionScale = 1f
+            selectionTurn = 0f
+        }
+    }
+
+    var project by mutableStateOf(Project())
+        private set
+    private var lastMark = 0L
+
+    fun edit(next: Project) {
+        project = next
+        library.saveProject(study, next)
+    }
+
+    /** Counts the time between marks on the picture, leaving out long breaks. */
+    private fun countTime() {
+        val now = SystemClock.elapsedRealtime()
+        val since = now - lastMark
+        if (lastMark != 0L && since < 60_000) project = project.copy(millis = project.millis + since)
+        lastMark = now
+    }
+
     /** Remembers the colour just drawn with. */
     fun used() {
+        countTime()
         if (erase || recent.firstOrNull() == colour) return
         recent = (listOf(colour) + recent.filter { it != colour }).take(8)
     }
@@ -204,6 +237,16 @@ class Model(app: Application) : AndroidViewModel(app) {
     var activeLayer by mutableIntStateOf(0)
     var fadeReference by mutableFloatStateOf(0f)
 
+    /** 0 soft, 1 hard, 2 curved, 3 blocky. */
+    var edges by mutableIntStateOf(0)
+
+    /** 1 removes what is around the subject, 2 blurs it. */
+    var backgroundMode by mutableIntStateOf(2)
+    var focusRadius by mutableFloatStateOf(220f)
+
+    /** Once on, one finger moves the view and only a pen draws. */
+    var fingersMove by mutableStateOf(false)
+
     /** The next photo picked goes under the drawing instead of starting a study. */
     var replacing = false
 
@@ -217,6 +260,7 @@ class Model(app: Application) : AndroidViewModel(app) {
 
     private fun start(photo: Triple<ByteArray, Int, Int>?): Long {
         library.touch(study)
+        lastMark = 0L
         val folder = library.folder(study).path
         return if (photo == null) {
             Engine.create(null, 1600, 1200, folder)
@@ -227,10 +271,13 @@ class Model(app: Application) : AndroidViewModel(app) {
 
     private fun switchTo(id: String, photo: Triple<ByteArray, Int, Int>? = null) {
         // The old study finishes saving before the new one starts.
+        library.saveProject(study, project)
         Engine.destroy(engine)
         engine = 0L
         focus = Focus.OFF
         study = id
+        project = library.project(id)
+        selection = 0
         engine = start(photo)
         generation++
     }
@@ -240,12 +287,15 @@ class Model(app: Application) : AndroidViewModel(app) {
     }
 
     fun delete(id: String) {
+        // Or saving would bring the folder back.
+        if (id == study) project = Project()
         library.delete(id)
         if (id == study) switchTo(library.recent().firstOrNull() ?: library.newId())
     }
 
     // The controls are remembered; the photo and drawing are the engine's job.
     init {
+        project = library.project(study)
         prefs.run {
             view = getInt("view", view)
             groups = getInt("groups", groups)
@@ -258,6 +308,8 @@ class Model(app: Application) : AndroidViewModel(app) {
             selectMode = getInt("selectMode", selectMode)
             selectionColour = getInt("selectionColour", selectionColour)
             keepAwake = getBoolean("keepAwake", keepAwake)
+            edges = getInt("edges", edges)
+            fingersMove = getBoolean("fingersMove", fingersMove)
             gridKind = getInt("gridKind", gridKind)
             columns = getInt("columns", columns)
             rows = getInt("rows", rows)
@@ -283,7 +335,9 @@ class Model(app: Application) : AndroidViewModel(app) {
     }
 
     fun save() {
+        if (project != Project()) library.saveProject(study, project)
         prefs.edit {
+            putInt("edges", edges).putBoolean("fingersMove", fingersMove)
             putInt("view", view).putInt("groups", groups).putBoolean("fitted", fitted)
             putFloat("sigma", sigma).putBoolean("lightness", lightness)
             putInt("outline", outline).putFloat("outlineWidth", outlineWidth)
@@ -315,6 +369,16 @@ class Model(app: Application) : AndroidViewModel(app) {
                 switchTo(library.newId(), photo)
             }
         }
+    }
+
+    /** Draws again after the engine changed outside the settings. */
+    fun redraw() {
+        referenceVersion++
+    }
+
+    /** Starts a study of RGBA pixels, as from the camera. */
+    fun start(rgba: ByteArray, width: Int, height: Int) {
+        switchTo(library.newId(), Triple(rgba, width, height))
     }
 
     /** Counts replaced photos, so that the picture is drawn again. */

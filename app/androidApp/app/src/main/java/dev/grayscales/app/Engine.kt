@@ -56,6 +56,7 @@ object Engine {
     external fun endStroke(handle: Long)
     external fun cancelStroke(handle: Long)
     external fun undo(handle: Long, redo: Boolean)
+    external fun trimMemory(handle: Long)
     /** Moves the view with two fingers; see `gs_navigate` in engine/ffi. */
     external fun navigate(
         handle: Long, fromX: Float, fromY: Float, toX: Float, toY: Float, zoom: Float, turn: Float,
@@ -66,4 +67,35 @@ object Engine {
     external fun clearFocus(handle: Long)
     external fun focusStep(handle: Long, forward: Boolean)
     external fun render(handle: Long)
+
+    external fun traceSelection(handle: Long, samples: DoubleArray)
+    external fun liftSelection(handle: Long)
+    /** Drags by two view points; size and angle are totals. */
+    external fun dragSelection(
+        handle: Long, fromX: Float, fromY: Float, toX: Float, toY: Float, scale: Float, turn: Float,
+    )
+    /** 0 keep, 1 delete, 2 cancel. */
+    external fun finishSelection(handle: Long, how: Int)
+    /** 0 none, 1 outlining, 2 lifted. */
+    external fun selectionState(handle: Long): Int
+    external fun fill(handle: Long, x: Float, y: Float)
+    external fun exportPsd(handle: Long, path: String): Boolean
+
+    /** Mode 0 keeps the background, 1 whitens it, 2 blurs it. */
+    external fun setSubject(handle: Long, mask: ByteArray, width: Int, height: Int, mode: Int)
+    external fun addFocusPoint(handle: Long, x: Float, y: Float, radius: Float, mode: Int)
+    external fun clearBackground(handle: Long)
+
+    /** Width, height and ARGB pixels. */
+    external fun photo(handle: Long): IntArray?
+
+    /** Both return how many studies, or -1. */
+    external fun backup(handle: Long, studies: String, file: String): Int
+    external fun restore(file: String, studies: String): Int
+    external fun studySheet(handle: Long): IntArray?
+
+    /** A camera frame in values. Any thread may call this. */
+    external fun filterFrame(
+        rgba: ByteArray, width: Int, height: Int, groups: Int, simplify: Float, lightness: Boolean,
+    ): IntArray?
 }

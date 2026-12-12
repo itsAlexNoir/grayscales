@@ -11,6 +11,9 @@ class Library(context: Context) {
 
     fun folder(id: String): File = root.resolve(id)
 
+    /** Where all the studies are, for backups. */
+    val studies: String get() = root.path
+
     fun newId() = System.currentTimeMillis().toString()
 
     /** Notes that a study was opened, which puts it first in the gallery. */
@@ -31,6 +34,17 @@ class Library(context: Context) {
             .filter { folder(it).resolve("photo").exists() }
             .sortedByDescending { folder(it).resolve("opened").lastModified() }
     }
+
+    fun project(id: String): Project =
+        Project.read(folder(id).resolve("project.json"))
+
+    fun saveProject(id: String, project: Project) {
+        if (folder(id).isDirectory) project.write(folder(id).resolve("project.json"))
+    }
+
+    /** Photos of the work as it progressed, oldest first. */
+    fun timeline(id: String): List<File> =
+        folder(id).resolve("timeline").listFiles().orEmpty().sortedBy { it.name }
 
     fun delete(id: String) {
         folder(id).deleteRecursively()

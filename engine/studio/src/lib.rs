@@ -1,11 +1,17 @@
 //! What every front end shares: the photo, the document, settings and the
 //! stroke in progress. All coordinates here are canvas pixels.
 
+mod backup;
 mod store;
+mod study;
+mod tools;
 
+pub use backup::{backup, restore};
 pub use gs_brush::{Brush, Kind, Pattern, Sample};
-pub use gs_core::{Blend, MAX_LAYERS, Props};
+pub use gs_core::{Blend, MAX_LAYERS, Move, Props};
 pub use gs_render::{Adjust, Outline, View};
+pub use study::{Background, filter_frame};
+pub use tools::Finish;
 
 use gs_analysis::{self as analysis, Measure};
 use gs_brush::Stroke;
@@ -38,6 +44,32 @@ pub struct Settings {
     pub flip: bool,
     /// How far the photo fades to white, for tracing or a blank page.
     pub fade_reference: f32,
+    /// How the edges of value shapes are drawn.
+    pub edges: Edges,
+    /// In the value view, group by colour instead of by value.
+    pub by_colour: bool,
+}
+
+/// The character of the shapes in the value view.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Edges {
+    /// Rounded off by blurring.
+    Soft,
+    /// Where they are in the photo, with small shapes removed.
+    Hard,
+    /// Small shapes removed, then edges smoothed into curves.
+    Curved,
+    /// Squared off.
+    Blocky,
+}
+
+pub fn edges_of(n: u32) -> Edges {
+    match n {
+        1 => Edges::Hard,
+        2 => Edges::Curved,
+        3 => Edges::Blocky,
+        _ => Edges::Soft,
+    }
 }
 
 /// The colours the value groups are shown in.
@@ -165,6 +197,8 @@ impl Default for Settings {
             adjust: Adjust::default(),
             flip: false,
             fade_reference: 0.0,
+            edges: Edges::Soft,
+            by_colour: false,
         }
     }
 }
@@ -313,6 +347,15 @@ pub struct Studio {
     /// The simplified values at analysis size, and how often each occurs.
     values: analysis::Gray,
     histogram: [u32; 256],
+    /// Canvas pixels to one of `values`, when they are worked out on the CPU.
+    block: u32,
+    /// The colour of each group when grouping by colour.
+    group_colours: Vec<[u8; 3]>,
+    /// The photo before any background was taken out of it.
+    original: Option<Vec<u8>>,
+    focused: Option<study::Focused>,
+    /// Where the user has tapped to keep the picture sharp.
+    focus_points: Vec<[f32; 2]>,
     /// The part about to be cropped to, as [left, top, right, bottom].
     crop: Option<[f32; 4]>,
     pub brush: Brush,
@@ -320,6 +363,7 @@ pub struct Studio {
     straight: bool,
     stroke: Option<Stroke>,
     line_start: Option<Sample>,
+    selection: Option<tools::Selecting>,
     /// The id of the layer being drawn on.
     active: u32,
     /// Where the study is kept, if it is.
@@ -389,6 +433,11 @@ impl Studio {
         Studio {
             width,
             height,
+            original: None,
+            focused: None,
+            focus_points: Vec::new(),
+            block: 1,
+            group_colours: Vec::new(),
             photo,
             small,
             small_size,
@@ -410,16 +459,32 @@ impl Studio {
             straight: false,
             stroke: None,
             line_start: None,
+            selection: None,
             active: 0,
             store: None,
         }
+    }
+
+    /// Bytes of pictures and paint held in memory, not counting the GPU's.
+    pub fn held_bytes(&self) -> usize {
+        self.photo.len()
+            + self.original.as_ref().map_or(0, Vec::len)
+            + self.small.len()
+            + self.values.data.len()
+            + self.doc.paint_bytes()
+    }
+
+    /// Gives memory back when the system runs short: nothing on screen changes,
+    /// but only the last few strokes can still be undone.
+    pub fn trim_memory(&mut self) {
+        self.doc.trim_history(5);
     }
 
     /// Keeps this study in `folder` from now on, replacing what was there.
     pub fn keep_in(&mut self, folder: &Path) -> std::io::Result<()> {
         // Let an earlier writer finish before its files are removed.
         self.store = None;
-        let store = Store::create(folder, self.width, self.height, &self.photo)?;
+        let store = Store::create(folder, self.width, self.height, self.original())?;
         for layer in self.doc.layers() {
             for key in layer.keys() {
                 store.tile(layer.id, key, layer.shared_tile(key));
@@ -441,6 +506,22 @@ impl Studio {
         }
         studio.active = studio.doc.layers().last().map_or(0, |l| l.id);
         studio.custom = saved.scale.as_deref().and_then(Scale::from_bytes);
+        let pixels = saved.width as usize * saved.height as usize;
+        if let Some((&mode, data)) = saved.mask.as_deref().and_then(<[u8]>::split_first)
+            && let Ok(mask) = lz4_flex::block::decompress(data, pixels)
+            && mask.len() == pixels
+        {
+            let focused = study::Focused {
+                mode: Background::of(mode as u32),
+                mask,
+            };
+            let size = (saved.width as usize, saved.height as usize);
+            let untouched = std::mem::take(&mut studio.photo);
+            studio.photo = study::apply(&untouched, &focused, size);
+            studio.original = Some(untouched);
+            (studio.small, studio.small_size) = shrink(&studio.photo, size.0, size.1);
+            studio.focused = Some(focused);
+        }
         studio.store = Some(store);
         Some(studio)
     }
@@ -513,7 +594,7 @@ impl Studio {
     }
 
     pub fn select_layer(&mut self, id: u32) {
-        if self.stroke.is_none() && self.doc.layer(id).is_some() {
+        if self.stroke.is_none() && self.selection.is_none() && self.doc.layer(id).is_some() {
             self.active = id;
         }
     }
@@ -548,6 +629,7 @@ impl Studio {
         if self.stroke.is_some() {
             return;
         }
+        self.finish_selection(renderer, Finish::Keep);
         let before: Vec<u32> = self.doc.layers().iter().map(|l| l.id).collect();
         if f(self) {
             let tiles = self
@@ -602,10 +684,7 @@ impl Studio {
 
     pub fn merge_down(&mut self, renderer: &mut Renderer) {
         self.restack(renderer, |s| {
-            s.doc
-                .merge_down(s.active)
-                .map(|id| s.active = id)
-                .is_some()
+            s.doc.merge_down(s.active).map(|id| s.active = id).is_some()
         });
     }
 
@@ -625,6 +704,9 @@ impl Studio {
 
     /// Changes the active layer's looks or lock.
     pub fn set_layer_props(&mut self, props: Props) {
+        if self.selection.is_some() {
+            return;
+        }
         self.doc.set_props(self.active, props);
         self.save_layers();
     }
@@ -642,10 +724,14 @@ impl Studio {
             return;
         }
         self.photo = fitted(photo, (width, height), (self.width, self.height));
+        self.original = None;
+        self.focused = None;
+        self.focus_points.clear();
         (self.small, self.small_size) =
             shrink(&self.photo, self.width as usize, self.height as usize);
         if let Some(store) = &self.store {
             store.photo(self.width, self.height, &self.photo);
+            store.mask(None);
         }
         renderer.set_photo(&self.photo);
         self.analyse(renderer);
@@ -750,12 +836,38 @@ impl Studio {
     pub fn analyse(&mut self, renderer: &mut Renderer) {
         self.analyse_values();
         let s = self.settings;
-        let sigma = if s.view == View::Values { s.sigma } else { 0.0 };
+        let cpu = self.shaped_on_cpu();
+        let sigma = if s.view == View::Values && !cpu {
+            s.sigma
+        } else {
+            0.0
+        };
         renderer.analyse(s.measure, sigma, s.adjust);
+        if cpu {
+            renderer.set_values(self.block, &self.values.data);
+        }
     }
 
     /// The CPU half of `analyse`: thresholds and histogram.
     fn analyse_values(&mut self) {
+        let s = self.settings;
+        if self.shaped_on_cpu() {
+            self.shape_values();
+        } else {
+            self.soft_values();
+        }
+        self.histogram = analysis::histogram(&self.values);
+        self.cuts = match &self.custom {
+            _ if s.view == View::Values && s.by_colour => {
+                analysis::equal_cuts(self.group_colours.len())
+            }
+            Some(scale) if scale.fits(s) => scale.cuts.clone(),
+            _ if s.fitted => analysis::otsu_cuts(&self.histogram, s.groups),
+            _ => analysis::equal_cuts(s.groups),
+        };
+    }
+
+    fn soft_values(&mut self) {
         let s = self.settings;
         let (w, h) = self.small_size;
         let mut small = self.small.clone();
@@ -767,18 +879,17 @@ impl Studio {
         }
         let gray = analysis::to_gray(&small, w, h, s.measure);
         self.values = analysis::blur(&gray, s.sigma * w as f32 / self.width as f32);
-        self.histogram = analysis::histogram(&self.values);
-        self.cuts = match &self.custom {
-            Some(scale) if scale.fits(s) => scale.cuts.clone(),
-            _ if s.fitted => analysis::otsu_cuts(&self.histogram, s.groups),
-            _ => analysis::equal_cuts(s.groups),
-        };
     }
 
     /// Takes new settings. True if `analyse` must run before the next frame.
     pub fn set_settings(&mut self, new: Settings) -> bool {
         let new = new.clamped();
-        let analysed = |s: Settings| (s.view, s.groups, s.fitted, s.sigma, s.measure, s.adjust);
+        let analysed = |s: Settings| {
+            (
+                (s.view, s.groups, s.fitted, s.sigma, s.measure, s.adjust),
+                (s.edges, s.by_colour),
+            )
+        };
         let stale = analysed(new) != analysed(self.settings);
         self.settings = new;
         stale
@@ -794,11 +905,21 @@ impl Studio {
 
     /// The colour of each value group, darkest first.
     pub fn colours(&self) -> Vec<[u8; 3]> {
+        if self.settings.view == View::Values
+            && self.settings.by_colour
+            && !self.group_colours.is_empty()
+        {
+            return self.group_colours.clone();
+        }
         self.settings.palette.colours(self.cuts.len() + 1)
     }
 
     /// Moves one border of the value scale, keeping the borders in order.
     pub fn set_cut(&mut self, index: usize, value: u16) {
+        // The borders between colour groups mean nothing on their own.
+        if self.settings.view == View::Values && self.settings.by_colour {
+            return;
+        }
         let Some(&old) = self.cuts.get(index) else {
             return;
         };
@@ -930,7 +1051,7 @@ impl Studio {
         let (Some(&first), Some(&last)) = (samples.first(), samples.last()) else {
             return;
         };
-        if !self.can_draw() {
+        if !self.can_draw() || self.selection.is_some() {
             return;
         }
         let (w, h, brush) = (self.width, self.height, self.brush);
@@ -982,6 +1103,11 @@ impl Studio {
     /// Undoes, or redoes. Does nothing during a stroke.
     pub fn undo(&mut self, renderer: &mut Renderer, redo: bool) {
         if self.stroke.is_some() {
+            return;
+        }
+        // Undo while something is lifted puts it back.
+        if self.selection.is_some() {
+            self.finish_selection(renderer, Finish::Cancel);
             return;
         }
         let before: Vec<u32> = self.doc.layers().iter().map(|l| l.id).collect();
@@ -1167,16 +1293,23 @@ impl Studio {
             },
             grid,
             focus,
-            brush_color: brush.color,
-            brush_opacity: brush.opacity,
-            erase: brush.erase,
+            // With a selection, the live layer carries its outline.
+            brush_color: match self.selection {
+                Some(_) => [20, 130, 255],
+                None => brush.color,
+            },
+            brush_opacity: match self.selection {
+                // The outline is never part of an exported picture.
+                Some(_) if !on_screen => 0.0,
+                Some(_) => 1.0,
+                None => brush.opacity,
+            },
+            erase: brush.erase && self.selection.is_none(),
         })
     }
 
     pub fn render(&self, renderer: &Renderer, target: &wgpu::TextureView, at: Placement) {
-        self.with_frame(at, 1.0, true, |frame| {
-            renderer.render(target, frame)
-        });
+        self.with_frame(at, 1.0, true, |frame| renderer.render(target, frame));
     }
 
     /// The whole canvas as RGBA8, as it is shown: view, grid and drawing.
@@ -1188,9 +1321,7 @@ impl Studio {
             scale: 1.0,
             rotation: 0.0,
         };
-        self.with_frame(whole, thicken, false, |frame| {
-            renderer.snapshot(frame)
-        })
+        self.with_frame(whole, thicken, false, |frame| renderer.snapshot(frame))
     }
 }
 
@@ -1638,7 +1769,10 @@ mod tests {
         let grey = vec![[100, 100, 100, 255]; 50 * 50].concat();
         let out = fitted(&grey, (50, 50), (200, 100));
         let pixel = |x: usize, y: usize| out[(y * 200 + x) * 4];
-        assert_eq!((pixel(10, 50), pixel(100, 50), pixel(190, 50)), (255, 100, 255));
+        assert_eq!(
+            (pixel(10, 50), pixel(100, 50), pixel(190, 50)),
+            (255, 100, 255)
+        );
     }
 
     #[test]

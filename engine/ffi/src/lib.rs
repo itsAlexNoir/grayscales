@@ -45,6 +45,8 @@ mod apple {
         saturation: f32,
         flip: bool,
         fade_reference: f32,
+        /// Edge style of the value shapes; view 3 groups by colour.
+        edges: u32,
     }
 
     #[repr(C)]
@@ -160,6 +162,45 @@ mod apple {
         }
     }
 
+    /// Writes every study under `studies` into `file`. Returns how many, or -1.
+    /// Pass the open canvas, or null, so that its latest paint is included.
+    ///
+    /// # Safety
+    /// `canvas` must be null or live, and the paths C strings.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_backup(
+        canvas: *const GsCanvas,
+        studies: *const c_char,
+        file: *const c_char,
+    ) -> i32 {
+        if let Some(c) = unsafe { canvas.as_ref() } {
+            c.studio.flush();
+        }
+        let (Ok(studies), Ok(file)) = (
+            unsafe { CStr::from_ptr(studies) }.to_str(),
+            unsafe { CStr::from_ptr(file) }.to_str(),
+        ) else {
+            return -1;
+        };
+        gs_studio::backup(Path::new(studies), Path::new(file)).map_or(-1, |n| n as i32)
+    }
+
+    /// Adds the studies in `file` that are not there yet. Returns how many, or
+    /// -1 for a file that is not a whole backup.
+    ///
+    /// # Safety
+    /// The paths must be C strings.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_restore(file: *const c_char, studies: *const c_char) -> i32 {
+        let (Ok(file), Ok(studies)) = (
+            unsafe { CStr::from_ptr(file) }.to_str(),
+            unsafe { CStr::from_ptr(studies) }.to_str(),
+        ) else {
+            return -1;
+        };
+        gs_studio::restore(Path::new(file), Path::new(studies)).map_or(-1, |n| n as i32)
+    }
+
     /// # Safety
     /// `folder` must be a C string, `rgba` hold `max_side * max_side * 4` bytes,
     /// and `width` and `height` be writable.
@@ -259,6 +300,8 @@ mod apple {
             },
             flip: s.flip,
             fade_reference: s.fade_reference,
+            edges: gs_studio::edges_of(s.edges),
+            by_colour: s.view == 3,
         };
         if c.studio.set_settings(new) {
             c.studio.analyse(&mut c.screen.renderer);
@@ -387,6 +430,106 @@ mod apple {
             c.studio
                 .replace_reference(&mut c.screen.renderer, photo, width, height);
         }
+    }
+
+    /// Extends the outline of a selection.
+    ///
+    /// # Safety
+    /// See the note above; `samples` must point to `count` samples.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_trace_selection(
+        canvas: *mut GsCanvas,
+        samples: *const GsSample,
+        count: usize,
+    ) {
+        if let Some(c) = unsafe { canvas.as_mut() } {
+            let points: Vec<_> = unsafe { convert(c, samples, count) }
+                .iter()
+                .map(|s| [s.x, s.y])
+                .collect();
+            c.studio.trace_selection(&c.screen.renderer, &points);
+        }
+    }
+
+    /// # Safety
+    /// See the note above.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_lift_selection(canvas: *mut GsCanvas) -> bool {
+        unsafe { canvas.as_mut() }.is_some_and(|c| c.studio.lift_selection(&c.screen.renderer))
+    }
+
+    /// Drags the lifted paint and sets its size and angle. Surface pixels.
+    ///
+    /// # Safety
+    /// See the note above.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_drag_selection(
+        canvas: *mut GsCanvas,
+        from_x: f32,
+        from_y: f32,
+        to_x: f32,
+        to_y: f32,
+        scale: f32,
+        turn: f32,
+    ) {
+        if let Some(c) = unsafe { canvas.as_mut() } {
+            let size = c.screen.size();
+            let from = c.studio.to_canvas([from_x, from_y], size);
+            let to = c.studio.to_canvas([to_x, to_y], size);
+            c.studio
+                .drag_selection(&c.screen.renderer, from, to, scale, turn);
+        }
+    }
+
+    /// 0 keeps the lifted paint where it is, 1 deletes it, 2 puts it back.
+    ///
+    /// # Safety
+    /// See the note above.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_finish_selection(canvas: *mut GsCanvas, how: u32) {
+        if let Some(c) = unsafe { canvas.as_mut() } {
+            c.studio
+                .finish_selection(&c.screen.renderer, gs_studio::Finish::of(how));
+        }
+    }
+
+    /// 0 with no selection, 1 while outlining, 2 with paint lifted.
+    ///
+    /// # Safety
+    /// See the note above.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_selection_state(canvas: *const GsCanvas) -> u32 {
+        unsafe { canvas.as_ref() }.map_or(0, |c| c.studio.selection_state())
+    }
+
+    /// Fills the closed area at a surface point with the brush's colour.
+    ///
+    /// # Safety
+    /// See the note above.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_fill(canvas: *mut GsCanvas, x: f32, y: f32) {
+        if let Some(c) = unsafe { canvas.as_mut() } {
+            let size = c.screen.size();
+            let [x, y] = c.studio.to_canvas([x, y], size);
+            c.studio.fill(&c.screen.renderer, x, y);
+        }
+    }
+
+    /// Writes the study as a layered Photoshop file.
+    ///
+    /// # Safety
+    /// See the note above; `path` must be a C string.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_export_psd(canvas: *const GsCanvas, path: *const c_char) -> bool {
+        let Some(c) = (unsafe { canvas.as_ref() }) else {
+            return false;
+        };
+        if path.is_null() {
+            return false;
+        }
+        let path = unsafe { std::ffi::CStr::from_ptr(path) };
+        path.to_str()
+            .is_ok_and(|path| std::fs::write(path, c.studio.psd()).is_ok())
     }
 
     /// Moves the view with two fingers, in surface pixels.
@@ -528,6 +671,15 @@ mod apple {
     /// # Safety
     /// See the note above.
     #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_trim_memory(canvas: *mut GsCanvas) {
+        if let Some(c) = unsafe { canvas.as_mut() } {
+            c.studio.trim_memory();
+        }
+    }
+
+    /// # Safety
+    /// See the note above.
+    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn gs_render(canvas: *mut GsCanvas) {
         if let Some(c) = unsafe { canvas.as_mut() } {
             // A surface that was out of date has been reconfigured; try once more.
@@ -631,6 +783,144 @@ mod apple {
         unsafe { CStr::from_ptr(folder) }
             .to_str()
             .is_ok_and(|f| c.studio.crop_into(Path::new(f)).unwrap_or(false))
+    }
+
+    /// Treats what lies outside a subject mask: `mask` holds one byte for each
+    /// of `width * height`, over the whole canvas. Mode 0 keeps the background,
+    /// 1 whitens it, 2 blurs it.
+    ///
+    /// # Safety
+    /// See the note above.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_set_subject(
+        canvas: *mut GsCanvas,
+        mask: *const u8,
+        width: u32,
+        height: u32,
+        mode: u32,
+    ) {
+        let Some(c) = (unsafe { canvas.as_mut() }) else {
+            return;
+        };
+        if !mask.is_null() {
+            let len = width as usize * height as usize;
+            let mask = unsafe { std::slice::from_raw_parts(mask, len) };
+            c.studio.set_subject(
+                &mut c.screen.renderer,
+                mask,
+                width,
+                height,
+                gs_studio::Background::of(mode),
+            );
+        }
+    }
+
+    /// Keeps only what is near tapped points; this adds one, in surface
+    /// pixels, with `radius` in canvas pixels.
+    ///
+    /// # Safety
+    /// See the note above.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_add_focus_point(
+        canvas: *mut GsCanvas,
+        x: f32,
+        y: f32,
+        radius: f32,
+        mode: u32,
+    ) {
+        if let Some(c) = unsafe { canvas.as_mut() } {
+            let size = c.screen.size();
+            let point = c.studio.to_canvas([x, y], size);
+            c.studio.add_focus_point(
+                &mut c.screen.renderer,
+                point,
+                radius,
+                gs_studio::Background::of(mode),
+            );
+        }
+    }
+
+    /// # Safety
+    /// See the note above.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_clear_background(canvas: *mut GsCanvas) {
+        if let Some(c) = unsafe { canvas.as_mut() } {
+            c.studio.clear_background(&mut c.screen.renderer);
+        }
+    }
+
+    /// The photo as imported, `width * height * 4` bytes of RGBA.
+    ///
+    /// # Safety
+    /// `canvas` must be null or live, and `rgba` large enough.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_photo(canvas: *const GsCanvas, rgba: *mut u8) -> bool {
+        let Some(c) = (unsafe { canvas.as_ref() }) else {
+            return false;
+        };
+        let photo = c.studio.original();
+        unsafe { std::ptr::copy_nonoverlapping(photo.as_ptr(), rgba, photo.len()) };
+        true
+    }
+
+    /// The size of the study sheet, and its pixels if `rgba` is not null.
+    ///
+    /// # Safety
+    /// `canvas` must be null or live, `width` and `height` writable, and `rgba`
+    /// null or large enough for the size reported.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_study_sheet(
+        canvas: *const GsCanvas,
+        width: *mut u32,
+        height: *mut u32,
+        rgba: *mut u8,
+    ) {
+        let Some(c) = (unsafe { canvas.as_ref() }) else {
+            return;
+        };
+        let (page, w, h) = c.studio.study_sheet();
+        unsafe {
+            *width = w;
+            *height = h;
+            if !rgba.is_null() {
+                std::ptr::copy_nonoverlapping(page.as_ptr(), rgba, page.len());
+            }
+        }
+    }
+
+    /// Writes a camera frame in values to `out`. Needs no canvas.
+    ///
+    /// # Safety
+    /// `rgba` and `out` must hold `width * height * 4` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_filter_frame(
+        rgba: *const u8,
+        width: u32,
+        height: u32,
+        groups: u32,
+        simplify: f32,
+        lightness: bool,
+        out: *mut u8,
+    ) {
+        if rgba.is_null() || out.is_null() || width == 0 || height == 0 {
+            return;
+        }
+        let len = width as usize * height as usize * 4;
+        let frame = unsafe { std::slice::from_raw_parts(rgba, len) };
+        let measure = if lightness {
+            Measure::Lightness
+        } else {
+            Measure::Luma
+        };
+        let shown = gs_studio::filter_frame(
+            frame,
+            width as usize,
+            height as usize,
+            groups as usize,
+            simplify,
+            measure,
+        );
+        unsafe { std::ptr::copy_nonoverlapping(shown.as_ptr(), out, len) };
     }
 
     /// # Safety

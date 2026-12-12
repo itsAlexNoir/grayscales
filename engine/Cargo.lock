@@ -641,6 +641,7 @@ dependencies = [
  "gs-core",
  "gs-render",
  "lz4_flex",
+ "pollster",
  "wgpu",
 ]
 

@@ -10,3 +10,6 @@ gs-core = { path = "../core" }
 gs-render = { path = "../render" }
 lz4_flex = "0.14.2"
 wgpu = "31.0.1"
+
+[dev-dependencies]
+pollster = "1.0.3"

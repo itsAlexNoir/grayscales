@@ -1,5 +1,11 @@
 //! Documents made of sparse tiled layers, with copy-on-write undo.
 
+mod psd;
+mod select;
+
+pub use psd::{PsdLayer, psd};
+pub use select::{Lift, Move};
+
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
@@ -150,6 +156,18 @@ enum Step {
     Group(Vec<Step>),
 }
 
+impl Step {
+    /// The paint this step holds on to, at most.
+    fn bytes(&self) -> usize {
+        match self {
+            Step::Tiles(_, tiles) => tiles.iter().filter(|(_, t)| t.is_some()).count() * TILE_BYTES,
+            Step::Insert(_, layer) => layer.tiles.len() * TILE_BYTES,
+            Step::Remove(_) | Step::Move(..) => 0,
+            Step::Group(steps) => steps.iter().map(Step::bytes).sum(),
+        }
+    }
+}
+
 /// What an undo, redo or layer operation altered.
 #[derive(Default, Debug)]
 pub struct Changed {
@@ -170,8 +188,10 @@ pub struct Document {
     next_id: u32,
     undo: VecDeque<Step>,
     redo: Vec<Step>,
-    /// Upper bound on undo steps, which also bounds undo memory.
+    /// Upper bound on undo steps.
     pub max_undo: usize,
+    /// Upper bound on the paint kept for undo. The newest step is always kept.
+    pub max_undo_bytes: usize,
 }
 
 impl Document {
@@ -184,6 +204,7 @@ impl Document {
             undo: VecDeque::new(),
             redo: Vec::new(),
             max_undo: 50,
+            max_undo_bytes: 64 << 20,
         }
     }
 
@@ -238,13 +259,37 @@ impl Document {
     fn record(&mut self, step: Step) {
         self.redo.clear();
         self.undo.push_back(step);
-        while self.undo.len() > self.max_undo {
-            self.undo.pop_front();
+        let mut held = self.undo_bytes();
+        while self.undo.len() > self.max_undo || (held > self.max_undo_bytes && self.undo.len() > 1)
+        {
+            held -= self.undo.pop_front().map_or(0, |s| s.bytes());
         }
     }
 
+    fn undo_bytes(&self) -> usize {
+        self.undo.iter().map(Step::bytes).sum()
+    }
+
+    /// Forgets all but the last `keep` steps, and everything that could be redone.
+    pub fn trim_history(&mut self, keep: usize) {
+        self.redo = Vec::new();
+        self.undo.drain(..self.undo.len().saturating_sub(keep));
+        self.undo.shrink_to_fit();
+    }
+
+    /// The paint in the layers and in the history, counting shared tiles twice.
+    pub fn paint_bytes(&self) -> usize {
+        let layers: usize = self.layers.iter().map(|l| l.tiles.len() * TILE_BYTES).sum();
+        layers + self.undo_bytes() + self.redo.iter().map(Step::bytes).sum::<usize>()
+    }
+
     /// Changes tiles and returns the step that puts them back.
-    fn paint(&mut self, at: usize, keys: &[TileKey], mut f: impl FnMut(TileKey, &mut Tile)) -> Step {
+    fn paint(
+        &mut self,
+        at: usize,
+        keys: &[TileKey],
+        mut f: impl FnMut(TileKey, &mut Tile),
+    ) -> Step {
         let layer = &mut self.layers[at];
         let mut before = Vec::with_capacity(keys.len());
         for &key in keys {
@@ -338,7 +383,12 @@ impl Document {
             let from = &tiles[&key];
             for y in 0..TILE {
                 for x in 0..TILE {
-                    let p = composite(from.pixel(x, y), props.opacity, props.blend, tile.pixel(x, y));
+                    let p = composite(
+                        from.pixel(x, y),
+                        props.opacity,
+                        props.blend,
+                        tile.pixel(x, y),
+                    );
                     tile.set_pixel(x, y, p);
                 }
             }
@@ -444,7 +494,11 @@ pub fn composite(ink: Rgba, opacity: f32, blend: Blend, under: Rgba) -> Rgba {
     let mut out = [0; 4];
     for i in 0..3 {
         let straight = unit(ink[i]) / unit(ink[3]);
-        let backdrop = if below > 0.0 { unit(under[i]) / below } else { 0.0 };
+        let backdrop = if below > 0.0 {
+            unit(under[i]) / below
+        } else {
+            0.0
+        };
         // Where there is nothing under, the ink shows as it is.
         let mixed = straight * (1.0 - below) + blend.mix(backdrop, straight) * below;
         out[i] = ((mixed * a + unit(under[i]) * (1.0 - a)).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
@@ -522,6 +576,28 @@ impl Grid {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_history_stays_within_its_memory_and_can_be_dropped() {
+        let mut doc = Document::new(1024, 1024);
+        doc.max_undo_bytes = 3 * TILE_BYTES;
+        let id = doc.layers()[0].id;
+        for shade in 1..=10 {
+            doc.edit(id, &[(0, 0)], |_, t| t.set_pixel(0, 0, [shade, 0, 0, 255]));
+        }
+        // The first edit kept nothing, the others a tile each.
+        let steps = std::iter::from_fn(|| doc.undo()).count();
+        assert_eq!(steps, 3);
+        assert_eq!(doc.layers()[0].pixel(0, 0), [7, 0, 0, 255]);
+
+        while doc.redo().is_some() {}
+        doc.trim_history(1);
+        assert!(doc.undo().is_some());
+        assert!(doc.undo().is_none());
+        doc.trim_history(0);
+        assert!(doc.redo().is_none());
+        assert_eq!(doc.paint_bytes(), TILE_BYTES);
+    }
+
     fn paint(doc: &mut Document, key: TileKey, v: u8) {
         doc.edit(0, &[key], |_, t| t.set_pixel(0, 0, [v, v, v, 255]));
     }
@@ -593,7 +669,9 @@ mod tests {
         let mut d = Document::new(256, 256);
         d.edit(0, &[(0, 0)], |_, t| t.set_pixel(0, 0, [200, 100, 50, 255]));
         let top = d.add_layer(0).unwrap();
-        d.edit(top, &[(0, 0)], |_, t| t.set_pixel(0, 0, [128, 128, 128, 255]));
+        d.edit(top, &[(0, 0)], |_, t| {
+            t.set_pixel(0, 0, [128, 128, 128, 255])
+        });
         d.set_props(
             top,
             Props {

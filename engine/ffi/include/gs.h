@@ -28,6 +28,7 @@ typedef struct {
     float saturation; // 0..2
     bool flip;
     float fade_reference; // 0..1, towards white
+    uint32_t edges;       // 0 soft, 1 hard, 2 curved, 3 blocky
 } GsSettings;
 
 typedef struct {
@@ -104,6 +105,47 @@ void gs_layer_props(GsCanvas *canvas, GsLayer layer);
 // Puts another picture (width*height*4 bytes) under the drawing.
 void gs_replace_reference(GsCanvas *canvas, const uint8_t *rgba, uint32_t width, uint32_t height);
 
+// Extends the outline of a selection, then picks up what it encloses on the
+// active layer (false if there is no paint there).
+void gs_trace_selection(GsCanvas *canvas, const GsSample *samples, size_t count);
+bool gs_lift_selection(GsCanvas *canvas);
+// Drags the lifted paint from one surface point to another and sets its size
+// and angle (radians clockwise).
+void gs_drag_selection(GsCanvas *canvas, float from_x, float from_y, float to_x,
+                       float to_y, float scale, float turn);
+// 0 keeps it, 1 deletes it, 2 puts it back.
+void gs_finish_selection(GsCanvas *canvas, uint32_t how);
+// 0 with no selection, 1 while outlining, 2 with paint lifted.
+uint32_t gs_selection_state(const GsCanvas *canvas);
+// Fills the closed area at a surface point with the brush's colour.
+void gs_fill(GsCanvas *canvas, float x, float y);
+// Writes the study as a layered Photoshop file.
+bool gs_export_psd(const GsCanvas *canvas, const char *path);
+
+// Treats what lies outside a subject mask (width*height bytes over the whole
+// canvas): mode 0 keeps the background, 1 whitens it, 2 blurs it.
+void gs_set_subject(GsCanvas *canvas, const uint8_t *mask, uint32_t width, uint32_t height,
+                    uint32_t mode);
+// Keeps only what is near tapped points; adds one (surface pixels), with
+// `radius` in canvas pixels.
+void gs_add_focus_point(GsCanvas *canvas, float x, float y, float radius, uint32_t mode);
+// Shows the whole photo again.
+void gs_clear_background(GsCanvas *canvas);
+// The photo as imported (width*height*4 bytes).
+bool gs_photo(const GsCanvas *canvas, uint8_t *rgba);
+// Writes every study under `studies` into `file`, flushing `canvas` (may be
+// null) first. Returns how many, or -1.
+int32_t gs_backup(const GsCanvas *canvas, const char *studies, const char *file);
+// Adds the studies in `file` that are not there yet. Returns how many, or -1.
+int32_t gs_restore(const char *file, const char *studies);
+// The photo, a notan, three and six values on one page. Call with a null `rgba`
+// for the size first.
+void gs_study_sheet(const GsCanvas *canvas, uint32_t *width, uint32_t *height, uint8_t *rgba);
+// A camera frame in `groups` values; `simplify` is the blur as a share of the
+// longer side. Needs no canvas and may be called from any thread.
+void gs_filter_frame(const uint8_t *rgba, uint32_t width, uint32_t height, uint32_t groups,
+                     float simplify, bool lightness, uint8_t *out);
+
 // Moves the view with two fingers: the point at `from` goes to `to`, scaled by
 // `zoom` and turned clockwise by `turn` radians. In surface pixels.
 void gs_navigate(GsCanvas *canvas, float from_x, float from_y, float to_x, float to_y,
@@ -127,6 +169,8 @@ void gs_predict(GsCanvas *canvas, const GsSample *samples, uintptr_t count);
 void gs_end_stroke(GsCanvas *canvas);
 void gs_cancel_stroke(GsCanvas *canvas);
 void gs_undo(GsCanvas *canvas, bool redo);
+// Frees undo history when the system runs short of memory.
+void gs_trim_memory(GsCanvas *canvas);
 void gs_render(GsCanvas *canvas);
 
 void gs_info(const GsCanvas *canvas, GsInfo *info);

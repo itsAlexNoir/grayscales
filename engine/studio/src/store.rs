@@ -27,6 +27,8 @@ enum Job {
     Drop(u32),
     /// The hand-set value scale, or `None` to forget it.
     Scale(Option<Vec<u8>>),
+    /// What is taken for the subject, or `None` to forget it.
+    Mask(Option<Vec<u8>>),
     Flush(Sender<()>),
 }
 
@@ -44,6 +46,7 @@ pub struct Saved {
     /// Layer id, position and paint.
     pub tiles: Vec<(u32, TileKey, Tile)>,
     pub scale: Option<Vec<u8>>,
+    pub mask: Option<Vec<u8>>,
 }
 
 /// Replaces a file in one step, so that it is never left half written.
@@ -141,6 +144,7 @@ impl Store {
         fs::create_dir_all(folder.join("paint"))?;
         let _ = fs::remove_file(folder.join("scale"));
         let _ = fs::remove_file(folder.join("layers"));
+        let _ = fs::remove_file(folder.join("mask"));
         write_whole(&folder.join("photo"), &data)?;
         Ok(Store::writing_to(folder))
     }
@@ -177,8 +181,7 @@ impl Store {
                 let path = entry.ok()?.path();
                 let (layer, key) = parse_tile_name(path.file_name()?.to_str()?)?;
                 let bytes = lz4_flex::block::decompress(&fs::read(&path).ok()?, TILE_BYTES).ok()?;
-                (bytes.len() == TILE_BYTES)
-                    .then(|| (layer, key, Tile(bytes.into_boxed_slice())))
+                (bytes.len() == TILE_BYTES).then(|| (layer, key, Tile(bytes.into_boxed_slice())))
             })
             .collect();
         Some(Saved {
@@ -188,6 +191,7 @@ impl Store {
             layers: parse_layers(&fs::read_to_string(folder.join("layers")).unwrap_or_default()),
             tiles,
             scale: fs::read(folder.join("scale")).ok(),
+            mask: fs::read(folder.join("mask")).ok(),
         })
     }
 
@@ -220,6 +224,8 @@ impl Store {
                     }),
                     Job::Scale(Some(data)) => write_whole(&folder.join("scale"), &data),
                     Job::Scale(None) => remove_if_there(&folder.join("scale")),
+                    Job::Mask(Some(data)) => write_whole(&folder.join("mask"), &data),
+                    Job::Mask(None) => remove_if_there(&folder.join("mask")),
                     Job::Flush(done) => {
                         let _ = done.send(());
                         Ok(())
@@ -260,6 +266,10 @@ impl Store {
 
     pub fn scale(&self, data: Option<Vec<u8>>) {
         self.send(Job::Scale(data));
+    }
+
+    pub fn mask(&self, data: Option<Vec<u8>>) {
+        self.send(Job::Mask(data));
     }
 
     /// Waits until everything sent so far is on disk.
