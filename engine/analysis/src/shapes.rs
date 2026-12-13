@@ -118,7 +118,7 @@ pub fn blocks(g: &Gray, side: usize) -> Gray {
 
 /// Björn Ottosson's OKLab, in which distances roughly match how different
 /// colours look.
-fn oklab(rgb: [u8; 3]) -> [f32; 3] {
+pub(crate) fn oklab(rgb: [u8; 3]) -> [f32; 3] {
     let [r, g, b] = rgb.map(crate::linear);
     let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
     let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();

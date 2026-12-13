@@ -8,10 +8,13 @@ mod thumb;
 mod tools;
 
 pub use backup::{backup, restore};
+pub use gs_analysis::{Candidate, paper_tone, swatch_colour};
 pub use gs_brush::{Brush, Kind, Pattern, Sample};
 pub use gs_core::{Blend, MAX_LAYERS, Move, Props};
 pub use gs_render::{Adjust, Outline, View};
-pub use study::{Background, Checked, filter_frame};
+pub use study::{
+    Background, Checked, MaterialSet, Materials, SetKind, filter_frame, mix_report, paper_colour,
+};
 pub use tools::Finish;
 
 use gs_analysis::{self as analysis, Measure};

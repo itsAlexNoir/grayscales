@@ -14,6 +14,7 @@ struct ContentView: View {
     @State private var tracing: Traced?
     @State private var checking = false
     @State private var planning = false
+    @State private var usingMaterials = false
     private let blink = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -58,6 +59,7 @@ struct ContentView: View {
         .fullScreenCover(item: $tracing) { TraceView(picture: $0.image) }
         .fullScreenCover(isPresented: $checking) { CheckView(model: model) }
         .fullScreenCover(isPresented: $planning) { PlanView(model: model) }
+        .fullScreenCover(isPresented: $usingMaterials) { MaterialsView(model: model) }
         .sheet(isPresented: $showingProject) {
             if let id = model.study?.id { ProjectView(id: id, project: $model.project) }
         }
@@ -83,6 +85,7 @@ struct ContentView: View {
         case .png: sharePNG()
         case .plan: planning = true
         case .check: checking = true
+        case .materials: usingMaterials = true
         }
     }
 
@@ -146,6 +149,7 @@ struct ContentView: View {
                 }
                 Button("Step plan", systemImage: "list.number") { planning = true }
                 Button("Check my work", systemImage: "checkmark.rectangle") { checking = true }
+                Button("My materials", systemImage: "paintpalette") { usingMaterials = true }
                 Button("Live camera values", systemImage: "camera.viewfinder") { model.pick(.live) }
                 Button("Trace on paper", systemImage: "square.on.square.dashed") {
                     if let image = model.canvas?.export() { tracing = Traced(image: image) }

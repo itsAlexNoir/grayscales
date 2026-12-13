@@ -310,7 +310,7 @@ final class CanvasView: UIView {
     }
 
     /// A step of the painting plan, or none past the last one.
-    func planStep(_ step: Int, darkFirst: Bool) -> PlanStep? {
+    func planStep(_ step: Int, darkFirst: Bool, paper: Int) -> PlanStep? {
         var w: UInt32 = 0
         var h: UInt32 = 0
         gs_check_size(engine, &w, &h)
@@ -318,11 +318,57 @@ final class CanvasView: UIView {
         guard length > 0 else { return nil }
         var pictures = [UInt8](repeating: 0, count: length * 2)
         var tone: UInt8 = 0
-        guard gs_plan_step(engine, UInt32(step), darkFirst, &pictures, &tone) > 0,
+        var chalk = false
+        guard
+            gs_plan_step(
+                engine, UInt32(step), darkFirst, UInt32(paper == 0 ? 100 : paper), &pictures, &tone,
+                &chalk) > 0,
             let now = Library.image(Array(pictures[..<length]), width: Int(w), height: Int(h)),
             let after = Library.image(Array(pictures[length...]), width: Int(w), height: Int(h))
         else { return nil }
-        return PlanStep(now: now, after: after, tone: Double(tone) / 255)
+        return PlanStep(now: now, after: after, tone: Double(tone) / 255, chalk: chalk)
+    }
+
+    /// The white to keep, and how many small highlights are ringed in it.
+    func whites() -> (image: UIImage, highlights: Int)? {
+        var w: UInt32 = 0
+        var h: UInt32 = 0
+        gs_check_size(engine, &w, &h)
+        let length = Int(w) * Int(h) * 4
+        guard length > 0 else { return nil }
+        var picture = [UInt8](repeating: 0, count: length)
+        let count = gs_whites(engine, &picture)
+        guard count >= 0, let image = Library.image(picture, width: Int(w), height: Int(h))
+        else { return nil }
+        return (image, Int(count))
+    }
+
+    /// The reference seen through a set. `paper` is its tone in percent, or -1
+    /// if it may not stay bare; `limit` the most swatches, or 0.
+    func materials(_ set: MaterialSet, paper: Int, limit: Int) -> Seen? {
+        var w: UInt32 = 0
+        var h: UInt32 = 0
+        gs_check_size(engine, &w, &h)
+        let length = Int(w) * Int(h) * 4
+        let (colours, owners) = set.candidates()
+        guard length > 0, !owners.isEmpty else { return nil }
+        var pictures = [UInt8](repeating: 0, count: length * 2)
+        var text = [UInt8](repeating: 0, count: 1 << 16)
+        guard
+            gs_materials(
+                engine, colours, owners, UInt32(owners.count), UInt32(set.kind), Int32(paper),
+                UInt32(limit), &pictures, &text, UInt32(text.count)),
+            let report = try? JSONDecoder().decode(
+                SetReport.self, from: Data(text.prefix { $0 != 0 }))
+        else { return nil }
+        let reference = Array(pictures[..<length])
+        let redrawn = Array(pictures[length...])
+        guard let first = Library.image(reference, width: Int(w), height: Int(h)),
+            let second = Library.image(redrawn, width: Int(w), height: Int(h))
+        else { return nil }
+        return Seen(
+            reference: first, redrawn: second, referencePixels: reference, redrawnPixels: redrawn,
+            width: Int(w), height: Int(h), report: report)
     }
 
     /// The reference and each layer as a Photoshop file.

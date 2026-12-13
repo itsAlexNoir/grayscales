@@ -125,6 +125,7 @@ private fun day(time: Long): String = when {
 
 private fun details(model: Model, id: String, project: Project, time: Boolean): String {
     val parts = mutableListOf<String>()
+    if (project.medium != 0) parts.add(media[project.medium].name)
     if (project.status != 0) parts.add(statuses[project.status])
     val minutes = project.millis / 60_000
     if (time && minutes > 0) parts.add(if (minutes < 60) "$minutes min" else hours(project.millis))

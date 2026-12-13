@@ -23,6 +23,8 @@ struct Project: Codable, Equatable {
     var stepsDone = 0
     /// What it is painted or drawn with, an index of `Medium.all`.
     var medium = 0
+    /// The tone of toned paper in percent of white, or 0 for white paper.
+    var paper = 0
     /// With a medium, the project keeps its own values: their number, how
     /// much they are simplified and the kind of edges. 0 groups until then.
     var groups = 0
@@ -58,6 +60,8 @@ struct Project: Codable, Equatable {
         groups = try values.decodeIfPresent(Int.self, forKey: .groups) ?? 0
         simplify = try values.decodeIfPresent(Double.self, forKey: .simplify) ?? 0
         edges = try values.decodeIfPresent(Int.self, forKey: .edges) ?? 0
+        let paper = try values.decodeIfPresent(Int.self, forKey: .paper) ?? 0
+        self.paper = min(max(paper, 0), 99)
     }
 }
 

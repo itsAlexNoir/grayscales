@@ -9,7 +9,7 @@ final class Model: ObservableObject {
     enum Tool { case draw, select, fill, focus, eyedropper, crop }
 
     /// Asked for from the menu bar, done by the editor.
-    enum Command { case png, plan, check }
+    enum Command { case png, plan, check, materials }
     @Published var asked: Command?
 
     /// Where a picture or a backup is being fetched from.

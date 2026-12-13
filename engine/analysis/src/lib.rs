@@ -2,11 +2,16 @@
 //! blur by repeated box blurs, and multi-level Otsu thresholds.
 
 mod check;
+mod materials;
 mod plan;
 mod shapes;
 
 pub use check::{Comparison, compare, straighten};
-pub use plan::{Step, step, step_count};
+pub use materials::{
+    Candidate, Gap, Grade, Mix, PAPER, Reach, Redrawn, Used, mix, paper_tone, redraw, scale,
+    swatch_colour,
+};
+pub use plan::{Step, paper_group, step, step_count, toned_step, whites};
 pub use shapes::{ColourGroups, area_filter, area_open, blocks, colour_groups};
 
 /// One byte of value per pixel.

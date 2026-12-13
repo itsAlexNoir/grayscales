@@ -99,10 +99,33 @@ object Engine {
     external fun restore(file: String, studies: String): Int
     /**
      * A step of the painting plan, or null past the last one: width, height, the
-     * number of values, the gray the step lays down, then two ARGB pictures: what
+     * number of values, the gray the step lays down, whether it is white chalk,
+     * then two ARGB pictures: what
      * to paint now and the sheet after it.
      */
-    external fun planStep(handle: Long, step: Int, darkFirst: Boolean): IntArray?
+    external fun planStep(handle: Long, step: Int, darkFirst: Boolean, paper: Int): IntArray?
+
+    /** Width, height, the number of small highlights, then the white to keep. */
+    external fun whites(handle: Long): IntArray?
+
+    /**
+     * The reference through a set of materials: width, height, the report's
+     * length and bytes (JSON), then the reference and the redrawn picture.
+     */
+    external fun materials(
+        handle: Long, colours: ByteArray, swatches: IntArray, kind: Int, paper: Int, limit: Int,
+    ): IntArray?
+
+    /** How to mix an ARGB colour, as JSON. */
+    external fun mix(colours: ByteArray, swatches: IntArray, water: Int, target: Int): String?
+
+    /** A swatch's colour in a photo, corrected by white paper unless [whiteX] is negative. */
+    external fun swatchColour(
+        rgba: ByteArray, width: Int, height: Int, x: Float, y: Float, whiteX: Float, whiteY: Float,
+    ): Int
+
+    /** The tone of a sheet photographed beside white paper, in percent. */
+    external fun paperTone(rgba: ByteArray, width: Int, height: Int): Int
 
     /**
      * Compares RGBA pixels of a painting with the reference. Width, height,

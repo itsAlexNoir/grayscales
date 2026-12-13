@@ -5,12 +5,12 @@
 
 use gs_analysis::Measure;
 use gs_studio::{
-    Adjust, Blend, Brush, GridKind, GridSettings, Kind, Pattern, Props, Sample, Screen, Settings,
-    Studio, outline_of, palette_of, view_of,
+    Adjust, Blend, Brush, Candidate, GridKind, GridSettings, Kind, MaterialSet, Pattern, Props,
+    Sample, Screen, SetKind, Settings, Studio, outline_of, palette_of, view_of,
 };
 use jni::JNIEnv;
-use jni::objects::{JByteArray, JDoubleArray, JFloatArray, JObject, JString};
-use jni::sys::{jboolean, jfloat, jfloatArray, jint, jintArray, jlong};
+use jni::objects::{JByteArray, JDoubleArray, JFloatArray, JIntArray, JObject, JString};
+use jni::sys::{jboolean, jfloat, jfloatArray, jint, jintArray, jlong, jstring};
 use ndk::native_window::NativeWindow;
 use raw_window_handle::{
     AndroidDisplayHandle, AndroidNdkWindowHandle, RawDisplayHandle, RawWindowHandle,
@@ -974,6 +974,7 @@ pub extern "system" fn Java_dev_grayscales_app_Engine_planStep(
     handle: jlong,
     step: jint,
     dark_first: jboolean,
+    paper: jint,
 ) -> jintArray {
     // Not `on_screen`: the plan covers the canvas, so there is no surface.
     // SAFETY: Kotlin passes only live handles, or 0.
@@ -981,16 +982,164 @@ pub extern "system" fn Java_dev_grayscales_app_Engine_planStep(
         return std::ptr::null_mut();
     };
     let (w, h) = canvas.studio.check_size();
-    let Some((values, plan)) = canvas
-        .studio
-        .plan_step(step.max(0) as usize, dark_first != 0)
+    let paper = paper.clamp(0, 100) as u8;
+    let Some((values, plan)) =
+        canvas
+            .studio
+            .plan_step(step.max(0) as usize, dark_first != 0, paper)
     else {
         return std::ptr::null_mut();
     };
-    let mut all = vec![w as jint, h as jint, values as jint, plan.tone as jint];
+    let mut all = vec![
+        w as jint,
+        h as jint,
+        values as jint,
+        plan.tone as jint,
+        plan.chalk as jint,
+    ];
     all.extend(argb(&plan.now));
     all.extend(argb(&plan.after));
     int_array(&env, &all)
+}
+
+/// Width, height, the number of small highlights and the picture of the white
+/// to keep.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_whites(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jintArray {
+    // SAFETY: Kotlin passes only live handles, or 0.
+    let Some(canvas) = (unsafe { canvas(handle) }) else {
+        return std::ptr::null_mut();
+    };
+    let (w, h) = canvas.studio.check_size();
+    let (picture, count) = canvas.studio.whites();
+    let mut all = vec![w as jint, h as jint, count as jint];
+    all.extend(argb(&picture));
+    int_array(&env, &all)
+}
+
+/// Colours of three bytes with the swatch each belongs to.
+fn candidates(env: &JNIEnv, colours: &JByteArray, swatches: &JIntArray) -> Vec<Candidate> {
+    let (Ok(colours), Ok(n)) = (
+        env.convert_byte_array(colours),
+        env.get_array_length(swatches),
+    ) else {
+        return Vec::new();
+    };
+    let mut numbers = vec![0; n.max(0) as usize];
+    if env.get_int_array_region(swatches, 0, &mut numbers).is_err() {
+        return Vec::new();
+    }
+    colours
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(numbers)
+        .map(|(&colour, swatch)| Candidate {
+            swatch: swatch.max(0) as u32,
+            colour,
+        })
+        .collect()
+}
+
+/// The reference through a set of materials; see `gs_materials`. Returns width,
+/// height, the length of the report, the report's bytes, then two ARGB pictures.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_materials<'l>(
+    env: JNIEnv<'l>,
+    _: JObject<'l>,
+    handle: jlong,
+    colours: JByteArray<'l>,
+    swatches: JIntArray<'l>,
+    kind: jint,
+    paper: jint,
+    limit: jint,
+) -> jintArray {
+    let set = MaterialSet {
+        candidates: candidates(&env, &colours, &swatches),
+        kind: SetKind::of(kind.max(0) as u32),
+        paper: (paper >= 0).then(|| paper.min(100) as u8),
+    };
+    // SAFETY: Kotlin passes only live handles, or 0.
+    let Some(canvas) = (unsafe { canvas(handle) }) else {
+        return std::ptr::null_mut();
+    };
+    let seen = canvas.studio.materials(&set, limit.max(0) as usize);
+    let report = seen.report();
+    let mut all = vec![
+        seen.width as jint,
+        seen.height as jint,
+        report.len() as jint,
+    ];
+    all.extend(report.bytes().map(jint::from));
+    all.extend(argb(&seen.reference));
+    all.extend(argb(&seen.redrawn.rgba));
+    int_array(&env, &all)
+}
+
+/// How to mix a colour, as JSON, or null; see `gs_mix`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_mix<'l>(
+    env: JNIEnv<'l>,
+    _: JObject<'l>,
+    colours: JByteArray<'l>,
+    swatches: JIntArray<'l>,
+    water: jint,
+    target: jint,
+) -> jstring {
+    let paints = candidates(&env, &colours, &swatches);
+    let water = (water >= 0).then(|| water.min(100) as u8);
+    let [_, r, g, b] = target.to_be_bytes();
+    gs_studio::mix_report(&paints, water, [r, g, b])
+        .and_then(|text| env.new_string(text).ok())
+        .map_or(std::ptr::null_mut(), |s| s.into_raw())
+}
+
+/// A swatch's colour at a point of a photo (RGBA), as an ARGB number, corrected
+/// by the white paper at another unless `white_x` is negative.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_swatchColour<'l>(
+    env: JNIEnv<'l>,
+    _: JObject<'l>,
+    rgba: JByteArray<'l>,
+    width: jint,
+    height: jint,
+    x: jfloat,
+    y: jfloat,
+    white_x: jfloat,
+    white_y: jfloat,
+) -> jint {
+    let (w, h) = (width.max(0) as usize, height.max(0) as usize);
+    let Ok(rgba) = env.convert_byte_array(&rgba) else {
+        return 0;
+    };
+    if w == 0 || h == 0 || rgba.len() != w * h * 4 {
+        return 0;
+    }
+    let white = (white_x >= 0.0).then_some([white_x, white_y]);
+    let [r, g, b] = gs_studio::swatch_colour(&rgba, w, h, [x, y], white);
+    i32::from_be_bytes([255, r, g, b])
+}
+
+/// The tone of a sheet photographed beside white paper, in percent.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_paperTone<'l>(
+    env: JNIEnv<'l>,
+    _: JObject<'l>,
+    rgba: JByteArray<'l>,
+    width: jint,
+    height: jint,
+) -> jint {
+    let (w, h) = (width.max(0) as usize, height.max(0) as usize);
+    match env.convert_byte_array(&rgba) {
+        Ok(rgba) if w > 0 && h > 0 && rgba.len() == w * h * 4 => {
+            gs_studio::paper_tone(&rgba, w, h) as jint
+        }
+        _ => 100,
+    }
 }
 
 /// Width, height and ARGB pixels of the study sheet, or null.

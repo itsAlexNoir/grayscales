@@ -190,8 +190,32 @@ bool gs_check(const GsCanvas *canvas, const uint8_t *work, uint32_t width, uint3
 /* Step `step` of the painting plan: two RGBA pictures of gs_check_size, what to
    paint now and the sheet after it, and in `tone` the gray it lays down.
    Returns the number of values, or 0 past the end. */
-uint32_t gs_plan_step(const GsCanvas *canvas, uint32_t step, bool dark_first, uint8_t *out,
-                      uint8_t *tone);
+uint32_t gs_plan_step(const GsCanvas *canvas, uint32_t step, bool dark_first, uint32_t paper,
+                      uint8_t *out, uint8_t *tone, bool *chalk);
+
+/* The white to keep, one picture of gs_check_size; returns the number of small
+   highlights ringed, or -1. */
+int32_t gs_whites(const GsCanvas *canvas, uint8_t *out);
+
+/* The reference through a set of materials: n colours of three bytes and the
+   swatch of each. kind 0 markers, 1 pencils or charcoal, 2 opaque paint,
+   3 watercolour. paper: its tone in percent of white, or -1 if not left bare.
+   out: reference and redrawn picture of gs_check_size; report: JSON. */
+bool gs_materials(const GsCanvas *canvas, const uint8_t *colours, const uint32_t *swatches,
+                  uint32_t n, uint32_t kind, int32_t paper, uint32_t limit, uint8_t *out,
+                  uint8_t *report, uint32_t capacity);
+
+/* How to mix the colour r g b, as JSON. water: the paper's tone, or -1. */
+bool gs_mix(const uint8_t *colours, const uint32_t *swatches, uint32_t n, int32_t water, uint8_t r,
+            uint8_t g, uint8_t b, uint8_t *report, uint32_t capacity);
+
+/* A swatch's colour at x, y of a photo, corrected by white paper at
+   white_x, white_y unless white_x is negative. */
+void gs_swatch_colour(const uint8_t *rgba, uint32_t width, uint32_t height, float x, float y,
+                      float white_x, float white_y, uint8_t *out);
+
+/* The tone of a sheet photographed with white paper beside it, in percent. */
+uint32_t gs_paper_tone(const uint8_t *rgba, uint32_t width, uint32_t height);
 
 void gs_info(const GsCanvas *canvas, GsInfo *info);
 void gs_set_cut(GsCanvas *canvas, uint32_t index, uint16_t value);

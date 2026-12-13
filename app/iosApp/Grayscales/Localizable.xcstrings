@@ -2500,6 +2500,596 @@
           }
         }
       }
+    },
+    "%@, %lld coats": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, %lld capas"
+          }
+        }
+      }
+    },
+    "A first guess: paint a test swatch before using it.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es una primera aproximación: haz una prueba antes de usarla."
+          }
+        }
+      }
+    },
+    "A new marker": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un rotulador nuevo"
+          }
+        }
+      }
+    },
+    "Add from a photo": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir desde una foto"
+          }
+        }
+      }
+    },
+    "Add swatches": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir muestras"
+          }
+        }
+      }
+    },
+    "Add white chalk to the orange areas until they reach this value.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añade tiza blanca en las zonas naranjas hasta llegar a este valor."
+          }
+        }
+      }
+    },
+    "Bare paper": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Papel sin pintar"
+          }
+        }
+      }
+    },
+    "Black paper": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Papel negro"
+          }
+        }
+      }
+    },
+    "Cream paper": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Papel crema"
+          }
+        }
+      }
+    },
+    "Dark paper": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Papel oscuro"
+          }
+        }
+      }
+    },
+    "Darks in charcoal or pencil, lights in white chalk, the rest bare.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oscuros con carboncillo o lápiz, claros con tiza blanca y el resto sin tocar."
+          }
+        }
+      }
+    },
+    "Delete set": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrar juego"
+          }
+        }
+      }
+    },
+    "First tap the white paper, to correct the colours.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Primero toca el papel blanco, para corregir los colores."
+          }
+        }
+      }
+    },
+    "Grey paper": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Papel gris"
+          }
+        }
+      }
+    },
+    "Keep the striped areas unpainted. Small highlights ringed in red: %lld.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deja sin pintar las zonas rayadas. Brillos pequeños rodeados en rojo: %lld."
+          }
+        }
+      }
+    },
+    "Kind": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tipo"
+          }
+        }
+      }
+    },
+    "Markers": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rotuladores"
+          }
+        }
+      }
+    },
+    "My materials": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mis materiales"
+          }
+        }
+      }
+    },
+    "Name": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nombre"
+          }
+        }
+      }
+    },
+    "New set": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuevo juego"
+          }
+        }
+      }
+    },
+    "Nothing: the set reaches every colour of the picture.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada: el juego alcanza todos los colores de la imagen."
+          }
+        }
+      }
+    },
+    "One more coat of the last": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otra capa del último"
+          }
+        }
+      }
+    },
+    "Opaque paint": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pintura opaca"
+          }
+        }
+      }
+    },
+    "Out of reach": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fuera de alcance"
+          }
+        }
+      }
+    },
+    "Paint or draw a swatch of each of your markers, pencils or paints on your own paper, then add them here from a photo.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinta o dibuja una muestra de cada rotulador, lápiz o pintura en tu propio papel y añádelas aquí desde una foto."
+          }
+        }
+      }
+    },
+    "Paper %lld%% of white": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Papel al %lld%% del blanco"
+          }
+        }
+      }
+    },
+    "Paper tone": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tono del papel"
+          }
+        }
+      }
+    },
+    "Pencils and charcoal": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lápices y carboncillo"
+          }
+        }
+      }
+    },
+    "Photograph the sheet…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotografiar la hoja…"
+          }
+        }
+      }
+    },
+    "Photograph your swatch card, with some white paper showing.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotografía tu carta de muestras, dejando ver algo de papel blanco."
+          }
+        }
+      }
+    },
+    "Put the sheet in the middle of the photo, with some white paper beside it.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pon la hoja en el centro de la foto, con algo de papel blanco al lado."
+          }
+        }
+      }
+    },
+    "Reference": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Referencia"
+          }
+        }
+      }
+    },
+    "Scale: one for each value": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escala: uno para cada valor"
+          }
+        }
+      }
+    },
+    "See this picture with the set": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver esta imagen con el juego"
+          }
+        }
+      }
+    },
+    "Swatch %lld": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muestra %lld"
+          }
+        }
+      }
+    },
+    "Swatches": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muestras"
+          }
+        }
+      }
+    },
+    "Tap adds": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El toque añade"
+          }
+        }
+      }
+    },
+    "Tap the middle of each swatch.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca el centro de cada muestra."
+          }
+        }
+      }
+    },
+    "Tap the picture for how to mix a colour.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca la imagen para saber cómo mezclar un color."
+          }
+        }
+      }
+    },
+    "Tap the picture to see which to use there.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca la imagen para ver cuál usar ahí."
+          }
+        }
+      }
+    },
+    "The paper may stay bare": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El papel puede quedar sin pintar"
+          }
+        }
+      }
+    },
+    "There is no white paper in the photo": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay papel blanco en la foto"
+          }
+        }
+      }
+    },
+    "There is nothing to show yet: add swatches to the set.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aún no hay nada que mostrar: añade muestras al juego."
+          }
+        }
+      }
+    },
+    "Too light? Add a touch of %@.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Demasiado claro? Añade un toque de %@."
+          }
+        }
+      }
+    },
+    "Too strong? Add a touch of %@.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Demasiado intenso? Añade un toque de %@."
+          }
+        }
+      }
+    },
+    "Too warm? Add a touch of %@.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Demasiado cálido? Añade un toque de %@."
+          }
+        }
+      }
+    },
+    "Use at most": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar como máximo"
+          }
+        }
+      }
+    },
+    "Values %@": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valores %@"
+          }
+        }
+      }
+    },
+    "Which to use": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuáles usar"
+          }
+        }
+      }
+    },
+    "White paper": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Papel blanco"
+          }
+        }
+      }
+    },
+    "Whites": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blancos"
+          }
+        }
+      }
+    },
+    "With this set": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con este juego"
+          }
+        }
+      }
+    },
+    "needs a stronger colour": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "falta un color más intenso"
+          }
+        }
+      }
+    },
+    "needs another hue": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "falta otro tono"
+          }
+        }
+      }
+    },
+    "needs something darker": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "falta algo más oscuro"
+          }
+        }
+      }
+    },
+    "needs something lighter": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "falta algo más claro"
+          }
+        }
+      }
+    },
+    "water": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "agua"
+          }
+        }
+      }
+    },
+    "Your paints cannot mix this closely.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con tus pinturas no se puede mezclar este color con exactitud."
+          }
+        }
+      }
+    },
+    "needs something paler or greyer": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "falta algo más pálido o agrisado"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -53,6 +53,8 @@ data class Project(
     val groups: Int = 0,
     val simplify: Float = 0f,
     val edges: Int = 0,
+    /** The tone of toned paper in percent of white, or 0 for white paper. */
+    val paper: Int = 0,
 ) {
     /** Takes a medium and its usual settings; all stay editable. */
     fun choose(chosen: Int): Project {
@@ -78,6 +80,7 @@ data class Project(
             .put("groups", groups)
             .put("simplify", simplify.toDouble())
             .put("edges", edges)
+            .put("paper", paper)
         val part = File(file.path + ".part")
         part.writeText(json.toString())
         part.renameTo(file)
@@ -98,6 +101,7 @@ data class Project(
                 json.optInt("groups"),
                 json.optDouble("simplify", 0.0).toFloat(),
                 json.optInt("edges"),
+                json.optInt("paper").coerceIn(0, 99),
             )
         }.getOrDefault(Project())
     }

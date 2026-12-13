@@ -90,6 +90,7 @@ private fun App(model: Model) {
     var tracing by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var checking by rememberSaveable { mutableStateOf(false) }
     var planning by rememberSaveable { mutableStateOf(false) }
+    var usingMaterials by rememberSaveable { mutableStateOf(false) }
     val sources = rememberSources(model::load)
     val context = LocalContext.current
     val view = LocalView.current
@@ -132,6 +133,10 @@ private fun App(model: Model) {
         CheckScreen(model) { checking = false }
         return
     }
+    if (usingMaterials && !model.atHome) {
+        MaterialsScreen(model) { usingMaterials = false }
+        return
+    }
     if (planning && !model.atHome) {
         PlanScreen(model) { planning = false }
         return
@@ -166,6 +171,7 @@ private fun App(model: Model) {
                         tr(R.string.s_background) to { showingBackground = true },
                         tr(R.string.s_step_plan) to { planning = true },
                         tr(R.string.s_check_my_work) to { checking = true },
+                        tr(R.string.s_my_materials) to { usingMaterials = true },
                         tr(R.string.s_live_camera_values) to { showingCamera = true },
                         tr(R.string.s_trace_on_paper) to { tracing = picture(model) },
                         tr(R.string.s_study_sheet) to { shareSheet(context, model) },

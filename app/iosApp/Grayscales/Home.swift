@@ -162,6 +162,7 @@ struct HomeView: View {
 
     private func details(_ id: String, _ project: Project, time: Bool) -> String {
         var parts: [String] = []
+        if project.medium != 0 { parts.append(Medium.all[project.medium].name) }
         if project.status != 0 { parts.append(Project.statuses[project.status]) }
         let minutes = Int(project.seconds) / 60
         if time && minutes > 0 {

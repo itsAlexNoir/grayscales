@@ -4,8 +4,8 @@
 mod apple {
     use gs_analysis::Measure;
     use gs_studio::{
-        Adjust, Blend, Brush, GridKind, GridSettings, Kind, MAX_LAYERS, Pattern, Props, Sample,
-        Screen, Settings, Studio, outline_of, palette_of, view_of,
+        Adjust, Blend, Brush, Candidate, GridKind, GridSettings, Kind, MAX_LAYERS, MaterialSet,
+        Pattern, Props, Sample, Screen, SetKind, Settings, Studio, outline_of, palette_of, view_of,
     };
     use std::ffi::{CStr, c_char, c_void};
     use std::path::Path;
@@ -1032,16 +1032,19 @@ mod apple {
         canvas: *const GsCanvas,
         step: u32,
         dark_first: bool,
+        paper: u32,
         out: *mut u8,
         tone: *mut u8,
+        chalk: *mut bool,
     ) -> u32 {
         let Some(c) = (unsafe { canvas.as_ref() }) else {
             return 0;
         };
-        if out.is_null() || tone.is_null() {
+        if out.is_null() || tone.is_null() || chalk.is_null() {
             return 0;
         }
-        let Some((values, plan)) = c.studio.plan_step(step as usize, dark_first) else {
+        let paper = paper.min(100) as u8;
+        let Some((values, plan)) = c.studio.plan_step(step as usize, dark_first, paper) else {
             return 0;
         };
         let len = plan.now.len();
@@ -1049,8 +1052,169 @@ mod apple {
             std::ptr::copy_nonoverlapping(plan.now.as_ptr(), out, len);
             std::ptr::copy_nonoverlapping(plan.after.as_ptr(), out.add(len), len);
             *tone = plan.tone;
+            *chalk = plan.chalk;
         }
         values as u32
+    }
+
+    /// Writes the picture of the white to keep, of the size `gs_check_size`
+    /// gives. Returns the number of small highlights ringed, or -1.
+    ///
+    /// # Safety
+    /// `canvas` must be null or live, and `out` hold such a picture.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_whites(canvas: *const GsCanvas, out: *mut u8) -> i32 {
+        let Some(c) = (unsafe { canvas.as_ref() }) else {
+            return -1;
+        };
+        if out.is_null() {
+            return -1;
+        }
+        let (picture, count) = c.studio.whites();
+        unsafe { std::ptr::copy_nonoverlapping(picture.as_ptr(), out, picture.len()) };
+        count as i32
+    }
+
+    /// `n` colours of three bytes, with the swatch each belongs to.
+    ///
+    /// # Safety
+    /// `colours` must hold `3 * n` bytes and `swatches` `n` numbers.
+    unsafe fn candidates(colours: *const u8, swatches: *const u32, n: u32) -> Vec<Candidate> {
+        if colours.is_null() || swatches.is_null() {
+            return Vec::new();
+        }
+        let colours = unsafe { std::slice::from_raw_parts(colours, n as usize * 3) };
+        let swatches = unsafe { std::slice::from_raw_parts(swatches, n as usize) };
+        colours
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(swatches)
+            .map(|(&colour, &swatch)| Candidate { swatch, colour })
+            .collect()
+    }
+
+    /// Writes `text` and a final zero, if `capacity` bytes are enough.
+    ///
+    /// # Safety
+    /// `out` must hold `capacity` bytes.
+    unsafe fn write_text(text: &str, out: *mut u8, capacity: u32) -> bool {
+        if out.is_null() || text.len() >= capacity as usize {
+            return false;
+        }
+        unsafe {
+            std::ptr::copy_nonoverlapping(text.as_ptr(), out, text.len());
+            *out.add(text.len()) = 0;
+        }
+        true
+    }
+
+    /// The reference seen through a set of materials. `kind` is 0 markers,
+    /// 1 pencils or charcoal, 2 opaque paint, 3 watercolour; `paper` its tone
+    /// as a percentage of white, or -1 if it may not stay bare; `limit` the most
+    /// swatches to use, or 0. Writes the reference and the redrawn picture, each
+    /// of the size `gs_check_size` gives, and the report as JSON.
+    ///
+    /// # Safety
+    /// `canvas` must be null or live, the set as `candidates` requires, `out`
+    /// hold two pictures and `report` `capacity` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_materials(
+        canvas: *const GsCanvas,
+        colours: *const u8,
+        swatches: *const u32,
+        n: u32,
+        kind: u32,
+        paper: i32,
+        limit: u32,
+        out: *mut u8,
+        report: *mut u8,
+        capacity: u32,
+    ) -> bool {
+        let Some(c) = (unsafe { canvas.as_ref() }) else {
+            return false;
+        };
+        if out.is_null() {
+            return false;
+        }
+        let set = MaterialSet {
+            candidates: unsafe { candidates(colours, swatches, n) },
+            kind: SetKind::of(kind),
+            paper: (paper >= 0).then(|| paper.min(100) as u8),
+        };
+        let seen = c.studio.materials(&set, limit as usize);
+        let len = seen.reference.len();
+        unsafe {
+            std::ptr::copy_nonoverlapping(seen.reference.as_ptr(), out, len);
+            std::ptr::copy_nonoverlapping(seen.redrawn.rgba.as_ptr(), out.add(len), len);
+            write_text(&seen.report(), report, capacity)
+        }
+    }
+
+    /// How to mix a colour from paints, as JSON. `water` is the paper's tone for
+    /// paints thinned with water, or -1. Needs no canvas.
+    ///
+    /// # Safety
+    /// The paints as `candidates` requires, and `report` of `capacity` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_mix(
+        colours: *const u8,
+        swatches: *const u32,
+        n: u32,
+        water: i32,
+        r: u8,
+        g: u8,
+        b: u8,
+        report: *mut u8,
+        capacity: u32,
+    ) -> bool {
+        let paints = unsafe { candidates(colours, swatches, n) };
+        let water = (water >= 0).then(|| water.min(100) as u8);
+        match gs_studio::mix_report(&paints, water, [r, g, b]) {
+            Some(text) => unsafe { write_text(&text, report, capacity) },
+            None => false,
+        }
+    }
+
+    /// The colour of a swatch at a point of a photo, corrected by the white
+    /// paper at another unless `white_x` is negative.
+    ///
+    /// # Safety
+    /// `rgba` must hold `width * height * 4` bytes and `out` three.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_swatch_colour(
+        rgba: *const u8,
+        width: u32,
+        height: u32,
+        x: f32,
+        y: f32,
+        white_x: f32,
+        white_y: f32,
+        out: *mut u8,
+    ) {
+        if rgba.is_null() || out.is_null() || width == 0 || height == 0 {
+            return;
+        }
+        let (width, height) = (width as usize, height as usize);
+        let picture = unsafe { std::slice::from_raw_parts(rgba, width * height * 4) };
+        let white = (white_x >= 0.0).then_some([white_x, white_y]);
+        let colour = gs_studio::swatch_colour(picture, width, height, [x, y], white);
+        unsafe { std::ptr::copy_nonoverlapping(colour.as_ptr(), out, 3) };
+    }
+
+    /// The tone of a sheet photographed with white paper beside it, as a
+    /// percentage of white, or 100.
+    ///
+    /// # Safety
+    /// `rgba` must hold `width * height * 4` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_paper_tone(rgba: *const u8, width: u32, height: u32) -> u32 {
+        if rgba.is_null() || width == 0 || height == 0 {
+            return 100;
+        }
+        let (width, height) = (width as usize, height as usize);
+        let picture = unsafe { std::slice::from_raw_parts(rgba, width * height * 4) };
+        gs_studio::paper_tone(picture, width, height) as u32
     }
 
     /// # Safety

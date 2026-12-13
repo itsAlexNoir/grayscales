@@ -13,6 +13,25 @@ use std::path::Path;
 const MAGIC: &[u8; 4] = b"GSB1";
 /// Larger than any file a study holds.
 const MAX_FILE: u64 = 1 << 30;
+/// The folder beside the studies for the artist's sets of materials, a file
+/// each. It holds no photo, so no gallery shows it, and older builds leave it.
+const SETS: &str = "0";
+
+/// Adds the files of `from` that `to` does not have.
+fn merge(from: &Path, to: &Path) -> io::Result<()> {
+    if !from.is_dir() {
+        return Ok(());
+    }
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_file() && !target.exists() {
+            fs::rename(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
 
 fn invalid(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what)
@@ -46,13 +65,14 @@ pub fn backup(studies: &Path, file: &Path) -> io::Result<u32> {
     let mut count = 0;
     for entry in fs::read_dir(studies)? {
         let entry = entry?;
-        // Without a photo there is no study.
-        if !entry.path().join("photo").is_file() {
-            continue;
-        }
         let Some(id) = entry.file_name().to_str().map(String::from) else {
             continue;
         };
+        // Without a photo there is no study.
+        let study = entry.path().join("photo").is_file();
+        if !study && !(id == SETS && entry.path().is_dir()) {
+            continue;
+        }
         let mut names = Vec::new();
         files(&entry.path(), "", &mut names)?;
         for name in names {
@@ -63,7 +83,7 @@ pub fn backup(studies: &Path, file: &Path) -> io::Result<u32> {
             out.write_all(&(data.len() as u64).to_le_bytes())?;
             out.write_all(&data)?;
         }
-        count += 1;
+        count += u32::from(study);
     }
     out.write_all(&0u16.to_le_bytes())?;
     out.flush()?;
@@ -133,7 +153,9 @@ pub fn restore(file: &Path, studies: &Path) -> io::Result<u32> {
         let mut count = 0;
         for id in ids {
             let (from, to) = (aside.join(&id), studies.join(&id));
-            if from.join("photo").is_file() && !to.join("photo").exists() {
+            if id == SETS {
+                merge(&from, &to)?;
+            } else if from.join("photo").is_file() && !to.join("photo").exists() {
                 let _ = fs::remove_dir_all(&to);
                 fs::rename(from, to)?;
                 count += 1;
@@ -209,6 +231,29 @@ mod tests {
         assert!(restore(&file, &to).is_err());
         assert_eq!(fs::read_dir(&to).unwrap().count(), 0);
         assert!(!root.join("escape").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn sets_of_materials_travel_with_the_studies() {
+        let root = folder("sets");
+        let (studies, file) = (root.join("studies"), root.join("backup"));
+        fs::create_dir_all(studies.join("0")).unwrap();
+        fs::write(studies.join("0/a.set"), "mine").unwrap();
+        fs::write(studies.join("0/b.set"), "other").unwrap();
+        // Sets are not counted as studies.
+        assert_eq!(backup(&studies, &file).unwrap(), 0);
+        fs::remove_file(studies.join("0/b.set")).unwrap();
+        fs::write(studies.join("0/a.set"), "changed").unwrap();
+        assert_eq!(restore(&file, &studies).unwrap(), 0);
+        assert_eq!(
+            fs::read_to_string(studies.join("0/a.set")).unwrap(),
+            "changed"
+        );
+        assert_eq!(
+            fs::read_to_string(studies.join("0/b.set")).unwrap(),
+            "other"
+        );
         fs::remove_dir_all(root).unwrap();
     }
 }

@@ -2,7 +2,7 @@
 //! the eye on the subject, the one-page study sheet and the live camera filter.
 
 use crate::{Edges, Studio, average};
-use gs_analysis::{self as analysis, Gray, Measure};
+use gs_analysis::{self as analysis, Candidate, Gray, Measure, Reach};
 use gs_render::Renderer;
 
 /// Shapes are worked out on a copy no larger than this.
@@ -155,6 +155,142 @@ pub struct Checked {
     pub comparison: analysis::Comparison,
 }
 
+struct ValueGroups {
+    groups: Vec<u8>,
+    reference: Vec<u8>,
+    gray: Gray,
+    cuts: Vec<u16>,
+    width: usize,
+    height: usize,
+    sigma: f32,
+}
+
+/// The gray of paper that is `percent` of white, unless it is white.
+fn toned(percent: u8) -> Option<u8> {
+    (1..100)
+        .contains(&percent)
+        .then(|| (percent as u32 * 255 / 100) as u8)
+}
+
+/// What bare paper looks like, white or toned.
+pub fn paper_colour(percent: u8) -> [u8; 3] {
+    toned(percent).map_or([246, 246, 243], |g| [g; 3])
+}
+
+/// What a set is made of, which decides how it covers a picture.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SetKind {
+    Markers,
+    /// Pencils and charcoal.
+    Dry,
+    /// Paint that covers, such as acrylic.
+    Opaque,
+    Watercolour,
+}
+
+impl SetKind {
+    pub fn of(n: u32) -> SetKind {
+        match n {
+            1 => SetKind::Dry,
+            2 => SetKind::Opaque,
+            3 => SetKind::Watercolour,
+            _ => SetKind::Markers,
+        }
+    }
+}
+
+/// A set of the artist's own materials.
+pub struct MaterialSet {
+    pub candidates: Vec<Candidate>,
+    pub kind: SetKind,
+    /// The paper's tone as a percentage of white, when it may stay bare.
+    pub paper: Option<u8>,
+}
+
+/// The reference seen through a set; the pictures are `width` x `height`.
+pub struct Materials {
+    pub width: usize,
+    pub height: usize,
+    /// The reference, simplified. RGBA.
+    pub reference: Vec<u8>,
+    pub values: usize,
+    pub redrawn: analysis::Redrawn,
+    /// A grade for each value, for pencils and charcoal.
+    pub scale: Vec<analysis::Grade>,
+}
+
+impl Materials {
+    /// What the picture takes and lacks, for the apps to read.
+    pub fn report(&self) -> String {
+        let hex = |c: [u8; 3]| format!("\"{:02x}{:02x}{:02x}\"", c[0], c[1], c[2]);
+        let used: Vec<String> = self
+            .redrawn
+            .used
+            .iter()
+            .map(|u| {
+                format!(
+                    "{{\"swatch\":{},\"candidate\":{},\"colour\":{},\"share\":{:.4},\"values\":{}}}",
+                    u.swatch,
+                    u.candidate,
+                    hex(u.colour),
+                    u.share,
+                    u.values
+                )
+            })
+            .collect();
+        let gaps: Vec<String> = self
+            .redrawn
+            .gaps
+            .iter()
+            .map(|g| {
+                format!(
+                    "{{\"colour\":{},\"share\":{:.4},\"why\":{}}}",
+                    hex(g.colour),
+                    g.share,
+                    g.why
+                )
+            })
+            .collect();
+        let scale: Vec<String> = self
+            .scale
+            .iter()
+            .map(|g| {
+                format!(
+                    "{{\"tone\":{},\"swatch\":{},\"candidate\":{}}}",
+                    g.tone, g.swatch, g.candidate
+                )
+            })
+            .collect();
+        format!(
+            "{{\"values\":{},\"used\":[{}],\"gaps\":[{}],\"scale\":[{}]}}",
+            self.values,
+            used.join(","),
+            gaps.join(","),
+            scale.join(",")
+        )
+    }
+}
+
+/// A mixture as `analysis::mix` finds it, for the apps to read.
+pub fn mix_report(paints: &[Candidate], water: Option<u8>, target: [u8; 3]) -> Option<String> {
+    let mix = analysis::mix(paints, water.map(paper_colour), target)?;
+    let parts: Vec<String> = mix
+        .parts
+        .iter()
+        .map(|(swatch, n)| format!("[{swatch},{n}]"))
+        .collect();
+    let or_none = |s: Option<i32>| s.map_or("null".into(), |s| s.to_string());
+    let [r, g, b] = mix.colour;
+    Some(format!(
+        "{{\"parts\":[{}],\"colour\":\"{r:02x}{g:02x}{b:02x}\",\"close\":{},\"cooler\":{},\"darker\":{},\"duller\":{}}}",
+        parts.join(","),
+        mix.close,
+        or_none(mix.cooler),
+        or_none(mix.darker),
+        or_none(mix.duller)
+    ))
+}
+
 impl Studio {
     /// The size of the pictures `check` returns.
     pub fn check_size(&self) -> (usize, usize) {
@@ -205,9 +341,8 @@ impl Studio {
         analysis::otsu_cuts(&analysis::histogram(&gray), s.groups.clamp(2, 12))
     }
 
-    /// Step `step` of painting the reference, with the number of values in the
-    /// plan. The pictures are of the size `check_size` gives.
-    pub fn plan_step(&self, step: usize, dark_first: bool) -> Option<(usize, analysis::Step)> {
+    /// The value group of each pixel of the reference, as the plan paints it.
+    fn value_groups(&self) -> ValueGroups {
         let (reference, (w, h), block) = self.shape_copy();
         let sigma = self.value_sigma(block);
         let cuts = self.borders(&reference, w, h, sigma);
@@ -215,11 +350,87 @@ impl Studio {
         // The shapes of the value view; soft ones keep the floor against grain.
         let shapes = match self.settings.edges {
             Edges::Soft => analysis::blur(&gray, sigma),
-            _ => self.shaped(gray, block),
+            _ => self.shaped(gray.clone(), block),
         };
-        let groups = analysis::group(&shapes, &cuts);
-        let values = cuts.len() + 1;
-        analysis::step(&groups, w, values, step, dark_first).map(|s| (values, s))
+        ValueGroups {
+            groups: analysis::group(&shapes, &cuts),
+            reference,
+            gray,
+            cuts,
+            width: w,
+            height: h,
+            sigma,
+        }
+    }
+
+    /// Step `step` of painting the reference, with the number of values in the
+    /// plan. `paper` is the tone of the paper as a percentage of white; below
+    /// 100 the plan is for toned paper. The pictures are of the size
+    /// `check_size` gives.
+    pub fn plan_step(
+        &self,
+        step: usize,
+        dark_first: bool,
+        paper: u8,
+    ) -> Option<(usize, analysis::Step)> {
+        let v = self.value_groups();
+        let values = v.cuts.len() + 1;
+        match toned(paper) {
+            Some(gray) => analysis::toned_step(&v.groups, values, step, gray),
+            None => analysis::step(&v.groups, v.width, values, step, dark_first),
+        }
+        .map(|s| (values, s))
+    }
+
+    /// The white to keep on the sheet, and how many small highlights it holds.
+    /// The picture is of the size `check_size` gives.
+    pub fn whites(&self) -> (Vec<u8>, usize) {
+        let v = self.value_groups();
+        // Only grain is smoothed away, so that small lights survive.
+        let light = analysis::blur(&v.gray, 1.0);
+        let top = v.cuts.last().map_or(255, |&c| c.min(255) as u8);
+        analysis::whites(&v.groups, &light.data, v.width, v.cuts.len() + 1, top)
+    }
+
+    /// The reference seen through a set of the artist's own colours.
+    pub fn materials(&self, set: &MaterialSet, limit: usize) -> Materials {
+        let v = self.value_groups();
+        let (w, h) = (v.width, v.height);
+        let planes: Vec<Vec<u8>> = (0..3)
+            .map(|c| {
+                let plane = Gray {
+                    width: w,
+                    height: h,
+                    data: v.reference.iter().skip(c).step_by(4).copied().collect(),
+                };
+                analysis::blur(&plane, v.sigma).data
+            })
+            .collect();
+        let smooth: Vec<u8> = (0..w * h)
+            .flat_map(|i| [planes[0][i], planes[1][i], planes[2][i], 255])
+            .collect();
+        let paper = set.paper.map(paper_colour);
+        // Opaque paint and watercolour reach colours between their swatches.
+        let reach = match set.kind {
+            SetKind::Markers => Reach::Swatch,
+            SetKind::Dry => Reach::Value,
+            SetKind::Opaque => Reach::Mix(&set.candidates, None),
+            SetKind::Watercolour => Reach::Mix(&set.candidates, paper),
+        };
+        let redrawn = analysis::redraw(&smooth, &v.groups, &set.candidates, paper, limit, reach);
+        let scale = if set.kind == SetKind::Dry {
+            analysis::scale(v.cuts.len() + 1, &set.candidates, paper)
+        } else {
+            Vec::new()
+        };
+        Materials {
+            width: w,
+            height: h,
+            reference: smooth,
+            values: v.cuts.len() + 1,
+            redrawn,
+            scale,
+        }
     }
 
     /// The size of the copy that shapes are worked out on, and how many canvas
@@ -480,21 +691,52 @@ mod tests {
     #[test]
     fn a_plan_has_a_step_for_each_value_to_be_painted() {
         let studio = Studio::open(None, Some(crate::test_image(400, 300)), 400, 300);
-        let (values, _) = studio.plan_step(0, false).unwrap();
-        assert!(studio.plan_step(values - 2, false).is_some());
-        assert!(studio.plan_step(values - 1, false).is_none());
-        assert!(studio.plan_step(values - 1, true).is_some());
+        let (values, _) = studio.plan_step(0, false, 100).unwrap();
+        assert!(studio.plan_step(values - 2, false, 100).is_some());
+        assert!(studio.plan_step(values - 1, false, 100).is_none());
+        assert!(studio.plan_step(values - 1, true, 100).is_some());
     }
 
     #[test]
     fn a_plan_has_the_edges_chosen() {
         let mut studio = Studio::open(None, Some(crate::test_image(400, 300)), 400, 300);
-        let soft = studio.plan_step(0, false).unwrap().1.after;
+        let soft = studio.plan_step(0, false, 100).unwrap().1.after;
         let mut settings = studio.settings();
         settings.edges = Edges::Blocky;
         settings.sigma = 8.0;
         studio.set_settings(settings);
         studio.analyse_without_screen();
-        assert_ne!(studio.plan_step(0, false).unwrap().1.after, soft);
+        assert_ne!(studio.plan_step(0, false, 100).unwrap().1.after, soft);
+    }
+
+    #[test]
+    fn a_set_redraws_the_reference_and_says_what_it_takes() {
+        let studio = Studio::open(None, Some(crate::test_image(400, 300)), 400, 300);
+        let grays = |v: &[u8]| {
+            v.iter()
+                .enumerate()
+                .map(|(i, &g)| Candidate {
+                    swatch: i as u32,
+                    colour: [g; 3],
+                })
+                .collect()
+        };
+        let set = MaterialSet {
+            candidates: grays(&[40, 110, 180]),
+            kind: SetKind::Dry,
+            paper: Some(100),
+        };
+        let seen = studio.materials(&set, 0);
+        assert_eq!((seen.width, seen.height), studio.check_size());
+        assert_eq!(seen.scale.len(), seen.values);
+        assert!(!seen.redrawn.used.is_empty());
+        assert!(seen.report().starts_with("{\"values\":"));
+        assert!(
+            mix_report(&grays(&[0, 255]), None, [128; 3])
+                .unwrap()
+                .contains("parts")
+        );
+        assert!(studio.plan_step(0, false, 50).is_some());
+        assert_eq!(studio.whites().0.len(), seen.reference.len());
     }
 }
