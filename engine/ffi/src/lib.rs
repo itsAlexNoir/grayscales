@@ -1075,6 +1075,112 @@ mod apple {
         count as i32
     }
 
+    /// One of the pictures for working on paper. `kind` 0: edges; 1: warm and
+    /// cool; 2: outlines to transfer (`a` pale, `b` mirrored); 3: value sketch
+    /// number `a` of a crop of shape `aspect` (0 the picture's own). Pass no
+    /// `rgba` to learn the size. `found` receives four numbers: the shares warm
+    /// and cool, or the sketch's crop as left, top, width, height.
+    ///
+    /// # Safety
+    /// `canvas` must be null or live, `width` and `height` writable, `found`
+    /// hold four floats and `rgba` be null or large enough.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_paper_picture(
+        canvas: *const GsCanvas,
+        kind: u32,
+        a: u32,
+        b: u32,
+        aspect: f32,
+        width: *mut u32,
+        height: *mut u32,
+        found: *mut f32,
+        rgba: *mut u8,
+    ) {
+        let Some(c) = (unsafe { canvas.as_ref() }) else {
+            return;
+        };
+        if width.is_null() || height.is_null() || found.is_null() {
+            return;
+        }
+        let picture = match kind {
+            0 => c.studio.edge_map(),
+            1 => c.studio.warm_cool(),
+            2 => c.studio.outline_sheet(a != 0, b != 0),
+            _ => c.studio.sketch(a as usize, aspect),
+        };
+        unsafe {
+            *width = picture.width as u32;
+            *height = picture.height as u32;
+            std::ptr::copy_nonoverlapping(picture.found.as_ptr(), found, 4);
+            if !rgba.is_null() {
+                std::ptr::copy_nonoverlapping(picture.rgba.as_ptr(), rgba, picture.rgba.len());
+            }
+        }
+    }
+
+    /// Grid squares of `cell` cm on a drawing `width` x `height` cm; all 0 to
+    /// count squares again.
+    ///
+    /// # Safety
+    /// `canvas` must be null or live.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_set_real_cell(
+        canvas: *mut GsCanvas,
+        cell: f32,
+        width: f32,
+        height: f32,
+    ) {
+        if let Some(c) = unsafe { canvas.as_mut() } {
+            c.studio.set_real_cell(cell, width, height);
+        }
+    }
+
+    /// Writes a part of the canvas, paint included, as a new study in `folder`.
+    ///
+    /// # Safety
+    /// `canvas` must be null or live and `folder` a C string.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_cut_into(
+        canvas: *const GsCanvas,
+        left: f32,
+        top: f32,
+        width: f32,
+        height: f32,
+        folder: *const c_char,
+    ) -> bool {
+        let Some(c) = (unsafe { canvas.as_ref() }) else {
+            return false;
+        };
+        let Ok(folder) = unsafe { CStr::from_ptr(folder) }.to_str() else {
+            return false;
+        };
+        let rect = [left, top, left + width, top + height];
+        c.studio.cut_into(rect, Path::new(folder)).unwrap_or(false)
+    }
+
+    /// The A4 pages a drawing of this size in cm takes to transfer.
+    ///
+    /// # Safety
+    /// The three pointers must be writable.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_transfer_pages(
+        width: f32,
+        height: f32,
+        columns: *mut u32,
+        rows: *mut u32,
+        landscape: *mut bool,
+    ) {
+        if columns.is_null() || rows.is_null() || landscape.is_null() {
+            return;
+        }
+        let (turned, c, r) = gs_studio::transfer_pages(width, height);
+        unsafe {
+            *columns = c;
+            *rows = r;
+            *landscape = turned;
+        }
+    }
+
     /// `n` colours of three bytes, with the swatch each belongs to.
     ///
     /// # Safety

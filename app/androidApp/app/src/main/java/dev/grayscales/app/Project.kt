@@ -55,7 +55,26 @@ data class Project(
     val edges: Int = 0,
     /** The tone of toned paper in percent of white, or 0 for white paper. */
     val paper: Int = 0,
+    /**
+     * The sheet it is worked on in cm, short side first, or 0 for none; the
+     * margin left for tape; and the side of a grid square, or 0 to count them.
+     */
+    val sheetShort: Float = 0f,
+    val sheetLong: Float = 0f,
+    val tape: Float = 0f,
+    val cellCm: Float = 0f,
 ) {
+    /**
+     * The part of the sheet to draw on in cm, turned the way of a picture that
+     * is wider than tall or not.
+     */
+    fun drawingArea(wide: Boolean): Pair<Float, Float>? {
+        val short = sheetShort - 2 * tape
+        val long = sheetLong - 2 * tape
+        if (short <= 0 || long <= 0) return null
+        return if (wide) long to short else short to long
+    }
+
     /** Takes a medium and its usual settings; all stay editable. */
     fun choose(chosen: Int): Project {
         if (chosen == medium) return this
@@ -81,6 +100,10 @@ data class Project(
             .put("simplify", simplify.toDouble())
             .put("edges", edges)
             .put("paper", paper)
+            .put("sheetShort", sheetShort.toDouble())
+            .put("sheetLong", sheetLong.toDouble())
+            .put("tape", tape.toDouble())
+            .put("cellCm", cellCm.toDouble())
         val part = File(file.path + ".part")
         part.writeText(json.toString())
         part.renameTo(file)
@@ -102,6 +125,10 @@ data class Project(
                 json.optDouble("simplify", 0.0).toFloat(),
                 json.optInt("edges"),
                 json.optInt("paper").coerceIn(0, 99),
+                json.optDouble("sheetShort", 0.0).toFloat(),
+                json.optDouble("sheetLong", 0.0).toFloat(),
+                json.optDouble("tape", 0.0).toFloat(),
+                json.optDouble("cellCm", 0.0).toFloat(),
             )
         }.getOrDefault(Project())
     }

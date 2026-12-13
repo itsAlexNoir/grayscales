@@ -5,6 +5,7 @@ mod check;
 mod materials;
 mod plan;
 mod shapes;
+mod sheet;
 
 pub use check::{Comparison, compare, straighten};
 pub use materials::{
@@ -13,6 +14,9 @@ pub use materials::{
 };
 pub use plan::{Step, paper_group, step, step_count, toned_step, whites};
 pub use shapes::{ColourGroups, area_filter, area_open, blocks, colour_groups};
+pub use sheet::{
+    A4, PAGE_MARGIN, PAGE_OVERLAP, Rect, crops, edge_map, outline_sheet, transfer_pages, warm_cool,
+};
 
 /// One byte of value per pixel.
 #[derive(Clone)]

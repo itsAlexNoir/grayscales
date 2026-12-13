@@ -3090,6 +3090,396 @@
           }
         }
       }
+    },
+    "%lld min": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld min"
+          }
+        }
+      }
+    },
+    "Choose the size of your paper or canvas to crop to its shape, to have the grid in centimetres and to print outlines at real size.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige el tamaño de tu papel o lienzo para recortar a su forma, tener la cuadrícula en centímetros e imprimir los contornos a tamaño real."
+          }
+        }
+      }
+    },
+    "Cool %lld %%": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frío %lld %%"
+          }
+        }
+      }
+    },
+    "Crop to this one": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recortar a este"
+          }
+        }
+      }
+    },
+    "Drawing area %@ × %@ cm": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zona de dibujo %@ × %@ cm"
+          }
+        }
+      }
+    },
+    "Drying": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secado"
+          }
+        }
+      }
+    },
+    "Firm": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcado"
+          }
+        }
+      }
+    },
+    "Firm: paint on dry paper, or a sharp line. Soft: wet into wet, or smudge. Lost: let the two run together.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcado: sobre papel seco, o línea nítida. Suave: húmedo sobre húmedo, o difumina. Perdido: deja que las dos zonas se fundan."
+          }
+        }
+      }
+    },
+    "Format": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Formato"
+          }
+        }
+      }
+    },
+    "Long side %@ cm": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lado largo %@ cm"
+          }
+        }
+      }
+    },
+    "Lost": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perdido"
+          }
+        }
+      }
+    },
+    "Mirrored, to rub through": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En espejo, para calcar frotando"
+          }
+        }
+      }
+    },
+    "Neutral": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neutro"
+          }
+        }
+      }
+    },
+    "No format": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin formato"
+          }
+        }
+      }
+    },
+    "Outlines at real size: %lld pages of A4": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contornos a tamaño real: %lld hojas A4"
+          }
+        }
+      }
+    },
+    "Own size": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Medida propia"
+          }
+        }
+      }
+    },
+    "Pale lines, for watercolour": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Líneas tenues, para acuarela"
+          }
+        }
+      }
+    },
+    "Paper and studio": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Papel y estudio"
+          }
+        }
+      }
+    },
+    "Print the four": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imprimir los cuatro"
+          }
+        }
+      }
+    },
+    "Print transfer sheet": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imprimir hoja de calco"
+          }
+        }
+      }
+    },
+    "Row %lld of %lld, column %lld of %lld. Print at 100%%.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fila %1$lld de %2$lld, columna %3$lld de %4$lld. Imprime al 100%%."
+          }
+        }
+      }
+    },
+    "Sheet": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoja"
+          }
+        }
+      }
+    },
+    "Short side %@ cm": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lado corto %@ cm"
+          }
+        }
+      }
+    },
+    "Size of the crop": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tamaño del recorte"
+          }
+        }
+      }
+    },
+    "Sketches": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bocetos"
+          }
+        }
+      }
+    },
+    "Square side %@ cm": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lado del cuadrado %@ cm"
+          }
+        }
+      }
+    },
+    "Square side in cm: off": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lado del cuadrado en cm: no"
+          }
+        }
+      }
+    },
+    "Stop": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar"
+          }
+        }
+      }
+    },
+    "Study": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estudio"
+          }
+        }
+      }
+    },
+    "Tape margin %@ cm": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Margen de cinta %@ cm"
+          }
+        }
+      }
+    },
+    "The drying time is up.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ha terminado el secado."
+          }
+        }
+      }
+    },
+    "The sound only plays while the app is open.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El sonido solo suena con la app abierta."
+          }
+        }
+      }
+    },
+    "The time counts as time worked on this project.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El tiempo cuenta como tiempo trabajado en este proyecto."
+          }
+        }
+      }
+    },
+    "Time is up.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se acabó el tiempo."
+          }
+        }
+      }
+    },
+    "Timed study": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estudio cronometrado"
+          }
+        }
+      }
+    },
+    "Timers": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temporizadores"
+          }
+        }
+      }
+    },
+    "Tool": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herramienta"
+          }
+        }
+      }
+    },
+    "Warm %lld %%": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cálido %lld %%"
+          }
+        }
+      }
+    },
+    "Warm and cool": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cálidos y fríos"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

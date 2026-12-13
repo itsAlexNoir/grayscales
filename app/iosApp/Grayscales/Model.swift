@@ -9,7 +9,7 @@ final class Model: ObservableObject {
     enum Tool { case draw, select, fill, focus, eyedropper, crop }
 
     /// Asked for from the menu bar, done by the editor.
-    enum Command { case png, plan, check, materials }
+    enum Command { case png, plan, check, materials, studio }
     @Published var asked: Command?
 
     /// Where a picture or a backup is being fetched from.
@@ -182,6 +182,8 @@ final class Model: ObservableObject {
 
     /// Counts the time between marks on the picture, leaving out long breaks.
     private func countTime() {
+        // A timed study adds its own time.
+        guard countdown?.study != true else { return }
         let now = Date()
         if let lastMark, now.timeIntervalSince(lastMark) < 60 {
             project.seconds += now.timeIntervalSince(lastMark)
@@ -190,6 +192,9 @@ final class Model: ObservableObject {
     }
 
     weak var canvas: CanvasView?
+
+    @Published var countdown: Countdown?
+    var countdownTask: Task<Void, Never>?
 
     // The controls are remembered; the photo and drawing are the engine's job.
     init() {
@@ -281,6 +286,7 @@ final class Model: ObservableObject {
 
     /// Finishes with what is on the canvas, so that it is on disk.
     private func leave() {
+        if countdown?.study == true { stopCountdown() }
         canvas?.settle()
     }
 

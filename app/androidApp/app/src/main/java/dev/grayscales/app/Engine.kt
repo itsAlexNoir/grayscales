@@ -33,6 +33,13 @@ object Engine {
     external fun pick(handle: Long, x: Float, y: Float): IntArray?
     external fun setCrop(handle: Long, on: Boolean, x0: Float, y0: Float, x1: Float, y1: Float)
     external fun cropInto(handle: Long, folder: String): Boolean
+    external fun cutInto(
+        handle: Long, left: Float, top: Float, width: Float, height: Float, folder: String,
+    ): Boolean
+    external fun paperPicture(handle: Long, kind: Int, a: Int, b: Int, aspect: Float): IntArray?
+    external fun checkSize(handle: Long): IntArray?
+    external fun setRealCell(handle: Long, cell: Float, width: Float, height: Float)
+    external fun transferPages(width: Float, height: Float): IntArray
     external fun cellSize(handle: Long): FloatArray?
 
     /** The picture as shown, at full size: width, height and ARGB pixels. */

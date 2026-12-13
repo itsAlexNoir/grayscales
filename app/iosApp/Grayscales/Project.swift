@@ -25,6 +25,12 @@ struct Project: Codable, Equatable {
     var medium = 0
     /// The tone of toned paper in percent of white, or 0 for white paper.
     var paper = 0
+    /// The sheet it is worked on in cm, short side first, or 0 for none; the
+    /// margin left for tape; and the side of a grid square, or 0 to count them.
+    var sheetShort = 0.0
+    var sheetLong = 0.0
+    var tape = 0.0
+    var cellCm = 0.0
     /// With a medium, the project keeps its own values: their number, how
     /// much they are simplified and the kind of edges. 0 groups until then.
     var groups = 0
@@ -62,6 +68,19 @@ struct Project: Codable, Equatable {
         edges = try values.decodeIfPresent(Int.self, forKey: .edges) ?? 0
         let paper = try values.decodeIfPresent(Int.self, forKey: .paper) ?? 0
         self.paper = min(max(paper, 0), 99)
+        sheetShort = try values.decodeIfPresent(Double.self, forKey: .sheetShort) ?? 0
+        sheetLong = try values.decodeIfPresent(Double.self, forKey: .sheetLong) ?? 0
+        tape = try values.decodeIfPresent(Double.self, forKey: .tape) ?? 0
+        cellCm = try values.decodeIfPresent(Double.self, forKey: .cellCm) ?? 0
+    }
+
+    /// The part of the sheet to draw on in cm, turned the way of a picture
+    /// that is wider than tall or not.
+    func drawingArea(wide: Bool) -> CGSize? {
+        let short = sheetShort - 2 * tape
+        let long = sheetLong - 2 * tape
+        guard short > 0, long > 0 else { return nil }
+        return wide ? CGSize(width: long, height: short) : CGSize(width: short, height: long)
     }
 }
 

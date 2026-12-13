@@ -371,6 +371,36 @@ final class CanvasView: UIView {
             width: Int(w), height: Int(h), report: report)
     }
 
+    /// One of the pictures for working on paper; see `gs_paper_picture`.
+    func paperPicture(_ kind: UInt32, _ a: UInt32, _ b: UInt32, aspect: Float = 0) -> PaperPicture? {
+        var w: UInt32 = 0
+        var h: UInt32 = 0
+        var found = [Float](repeating: 0, count: 4)
+        gs_paper_picture(engine, kind, a, b, aspect, &w, &h, &found, nil)
+        let length = Int(w) * Int(h) * 4
+        guard length > 0 else { return nil }
+        var pixels = [UInt8](repeating: 0, count: length)
+        gs_paper_picture(engine, kind, a, b, aspect, &w, &h, &found, &pixels)
+        guard let image = Library.image(pixels, width: Int(w), height: Int(h)) else { return nil }
+        return PaperPicture(image: image, found: found)
+    }
+
+    /// Writes a part of the canvas as a new study.
+    func cut(_ part: CGRect, into folder: String) -> Bool {
+        gs_cut_into(
+            engine, Float(part.minX), Float(part.minY), Float(part.width), Float(part.height), folder)
+    }
+
+    /// Grid squares of `cell` cm on a drawing of `area` cm; 0 to count squares.
+    func setRealCell(_ cell: Double, on project: Project) {
+        var w: UInt32 = 0
+        var h: UInt32 = 0
+        gs_check_size(engine, &w, &h)
+        let area = project.drawingArea(wide: w > h)
+        gs_set_real_cell(
+            engine, Float(area == nil ? 0 : cell), Float(area?.width ?? 0), Float(area?.height ?? 0))
+    }
+
     /// The reference and each layer as a Photoshop file.
     func exportPSD() -> URL? {
         let url = FileManager.default.temporaryDirectory.appending(path: "study.psd")
@@ -861,5 +891,6 @@ struct Canvas: UIViewRepresentable {
         view.update(
             study: study, settings: model.settings, grid: model.grid, brush: model.brush,
             focus: model.focus, tool: model.tool)
+        view.setRealCell(model.project.cellCm, on: model.project)
     }
 }

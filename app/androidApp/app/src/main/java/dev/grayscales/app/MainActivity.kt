@@ -91,6 +91,7 @@ private fun App(model: Model) {
     var checking by rememberSaveable { mutableStateOf(false) }
     var planning by rememberSaveable { mutableStateOf(false) }
     var usingMaterials by rememberSaveable { mutableStateOf(false) }
+    var usingStudio by rememberSaveable { mutableStateOf(false) }
     val sources = rememberSources(model::load)
     val context = LocalContext.current
     val view = LocalView.current
@@ -137,6 +138,10 @@ private fun App(model: Model) {
         MaterialsScreen(model) { usingMaterials = false }
         return
     }
+    if (usingStudio && !model.atHome) {
+        StudioScreen(model) { usingStudio = false }
+        return
+    }
     if (planning && !model.atHome) {
         PlanScreen(model) { planning = false }
         return
@@ -159,6 +164,9 @@ private fun App(model: Model) {
                 TextButton({ showingValues = true }) { Text(tr(R.string.s_values)) }
                 TextButton({ showingAdjust = true }) { Text(tr(R.string.s_adjust)) }
                 TextButton({ showingGrid = true }) { Text(tr(R.string.s_grid)) }
+                model.countdown?.let { timer ->
+                    TextButton({ usingStudio = true }) { Text("⏱ " + left(timer)) }
+                }
                 Chip(tr(R.string.s_eyedropper), model.tool == Tool.EYEDROPPER) {
                     model.use(if (model.tool == Tool.EYEDROPPER) Tool.DRAW else Tool.EYEDROPPER)
                 }
@@ -172,6 +180,7 @@ private fun App(model: Model) {
                         tr(R.string.s_step_plan) to { planning = true },
                         tr(R.string.s_check_my_work) to { checking = true },
                         tr(R.string.s_my_materials) to { usingMaterials = true },
+                        tr(R.string.s_paper_and_studio) to { usingStudio = true },
                         tr(R.string.s_live_camera_values) to { showingCamera = true },
                         tr(R.string.s_trace_on_paper) to { tracing = picture(model) },
                         tr(R.string.s_study_sheet) to { shareSheet(context, model) },
@@ -388,6 +397,13 @@ private fun GridSheet(model: Model, dismiss: () -> Unit) {
             } else if (model.gridKind == 2) {
                 Stepper(tr(R.string.s_squares_on_short_side_1_d, model.squares), model.squares, 2..40) {
                     cells { model.squares = it }
+                }
+                if (model.project.sheetShort > 0) {
+                    val cell = model.project.cellCm
+                    Stepper(
+                        if (cell > 0) tr(R.string.s_square_side_1_s_cm, cm(cell)) else tr(R.string.s_square_side_off),
+                        (cell * 2).toInt(), 0..20,
+                    ) { halves -> cells { model.edit(model.project.copy(cellCm = halves / 2f)) } }
                 }
             }
             if (model.gridKind != 0) {

@@ -1,5 +1,9 @@
 package dev.grayscales.app
 
+import android.widget.Toast
+import android.os.Looper
+import android.os.Handler
+import android.media.RingtoneManager
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
@@ -201,6 +205,8 @@ class Model(app: Application) : AndroidViewModel(app) {
 
     /** Counts the time between marks on the picture, leaving out long breaks. */
     private fun countTime() {
+        // A timed study adds its own time.
+        if (countdown?.study == true) return
         val now = SystemClock.elapsedRealtime()
         val since = now - lastMark
         if (lastMark != 0L && since < 60_000) project = project.copy(millis = project.millis + since)
@@ -236,6 +242,62 @@ class Model(app: Application) : AndroidViewModel(app) {
             histogram = data.copyOfRange(24, 280).toList(),
         )
         if (next != info) info = next
+    }
+
+    /** Gives grid squares their side in cm, if the sheet and side are chosen. */
+    fun setRealCell() {
+        val size = Engine.checkSize(engine) ?: return
+        val area = project.drawingArea(size[0] > size[1])
+        Engine.setRealCell(
+            engine, if (area == null) 0f else project.cellCm, area?.first ?: 0f, area?.second ?: 0f,
+        )
+    }
+
+    /** Makes a part of the canvas a project of its own, on the same sheet. */
+    fun keep(left: Float, top: Float, width: Float, height: Float): Boolean {
+        val id = library.newId()
+        val sheet = project
+        if (!Engine.cutInto(engine, left, top, width, height, library.folder(id).path)) return false
+        use(Tool.DRAW)
+        open(id)
+        edit(
+            project.copy(
+                sheetShort = sheet.sheetShort, sheetLong = sheet.sheetLong, tape = sheet.tape,
+                medium = sheet.medium, paper = sheet.paper,
+            ),
+        )
+        return true
+    }
+
+    var countdown by mutableStateOf<Countdown?>(null)
+        private set
+    /** Said once a countdown has run out. */
+    var timeUp by mutableStateOf<String?>(null)
+    private val clockwork = Handler(Looper.getMainLooper())
+
+    fun startCountdown(minutes: Int, study: Boolean) {
+        stopCountdown()
+        timeUp = null
+        val length = minutes * 60_000L
+        countdown = Countdown(study, length, SystemClock.elapsedRealtime() + length)
+        clockwork.postDelayed({
+            stopCountdown()
+            val tone = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            RingtoneManager.getRingtone(getApplication(), tone)?.play()
+            timeUp = tr(if (study) R.string.s_time_is_up else R.string.s_drying_time_is_up)
+            Toast.makeText(getApplication<Application>(), timeUp, Toast.LENGTH_LONG).show()
+        }, length)
+    }
+
+    /** Ends the countdown, crediting a timed study with the time it ran. */
+    fun stopCountdown() {
+        val timer = countdown ?: return
+        clockwork.removeCallbacksAndMessages(null)
+        countdown = null
+        if (timer.study) {
+            val ran = (timer.length - (timer.end - SystemClock.elapsedRealtime())).coerceIn(0, timer.length)
+            edit(project.copy(millis = project.millis + ran))
+        }
     }
 
     /** Turns the marked part into a new study. */
@@ -316,6 +378,7 @@ class Model(app: Application) : AndroidViewModel(app) {
     }
 
     private fun switchTo(id: String, photo: Triple<ByteArray, Int, Int>? = null) {
+        if (countdown?.study == true) stopCountdown()
         // The old study finishes saving before the new one starts.
         if (engine != 0L) library.saveProject(study, project)
         Engine.destroy(engine)
@@ -341,6 +404,7 @@ class Model(app: Application) : AndroidViewModel(app) {
 
     /** Leaves the editor for the home page, with everything on disk. */
     fun goHome() {
+        if (countdown?.study == true) stopCountdown()
         if (engine != 0L) {
             Engine.finishSelection(engine, 0)
             Engine.flush(engine)

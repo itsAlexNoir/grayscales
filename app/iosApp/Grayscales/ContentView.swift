@@ -15,6 +15,7 @@ struct ContentView: View {
     @State private var checking = false
     @State private var planning = false
     @State private var usingMaterials = false
+    @State private var usingStudio = false
     private let blink = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -60,6 +61,7 @@ struct ContentView: View {
         .fullScreenCover(isPresented: $checking) { CheckView(model: model) }
         .fullScreenCover(isPresented: $planning) { PlanView(model: model) }
         .fullScreenCover(isPresented: $usingMaterials) { MaterialsView(model: model) }
+        .fullScreenCover(isPresented: $usingStudio) { StudioView(model: model) }
         .sheet(isPresented: $showingProject) {
             if let id = model.study?.id { ProjectView(id: id, project: $model.project) }
         }
@@ -86,6 +88,7 @@ struct ContentView: View {
         case .plan: planning = true
         case .check: checking = true
         case .materials: usingMaterials = true
+        case .studio: usingStudio = true
         }
     }
 
@@ -135,6 +138,16 @@ struct ContentView: View {
             }
             .popover(isPresented: $showingGrid) { GridPanel(model: model) }
             if model.gridKind != 0 { focusButtons }
+            if let timer = model.countdown {
+                TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                    Button {
+                        usingStudio = true
+                    } label: {
+                        Label(clock(timer.end.timeIntervalSinceNow), systemImage: "timer")
+                            .monospacedDigit()
+                    }
+                }
+            }
             Toggle(isOn: tool(.eyedropper)) { Image(systemName: "eyedropper") }
                 .toggleStyle(.button)
                 .accessibilityLabel("Eyedropper")
@@ -150,6 +163,7 @@ struct ContentView: View {
                 Button("Step plan", systemImage: "list.number") { planning = true }
                 Button("Check my work", systemImage: "checkmark.rectangle") { checking = true }
                 Button("My materials", systemImage: "paintpalette") { usingMaterials = true }
+                Button("Paper and studio", systemImage: "ruler") { usingStudio = true }
                 Button("Live camera values", systemImage: "camera.viewfinder") { model.pick(.live) }
                 Button("Trace on paper", systemImage: "square.on.square.dashed") {
                     if let image = model.canvas?.export() { tracing = Traced(image: image) }
@@ -346,6 +360,14 @@ struct GridPanel: View {
                 Stepper("Rows: \(model.rows)", value: $model.rows, in: 1...40)
             } else if model.gridKind == 2 {
                 Stepper("Squares on short side: \(model.squares)", value: $model.squares, in: 2...40)
+                        .disabled(model.project.cellCm > 0)
+                    if model.project.sheetShort > 0 {
+                        Stepper(
+                            model.project.cellCm > 0
+                                ? "Square side \(model.project.cellCm, format: .number) cm"
+                                : "Square side in cm: off",
+                            value: $model.project.cellCm, in: 0...10, step: 0.5)
+                    }
             }
 
             if model.gridKind != 0 {

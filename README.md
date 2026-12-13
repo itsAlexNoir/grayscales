@@ -32,6 +32,9 @@ Everything runs on the device. There are no accounts and no servers.
 - Keep your white paper: see which areas and small highlights to leave unpainted
 - Work on toned paper: darks first, then white chalk
 - Add your own markers, pencils and paints from a photo of their swatches, see a picture with only those, get mixing hints and see what your set is missing
+- Fit a picture to your paper or canvas: crop to its shape, grid in centimetres, print outlines at real size to transfer
+- Compare four value sketches, see which edges are firm, soft or lost, and what is warm or cool
+- Time a study or wait out drying
 - Choose what you work in (watercolour, pencil, charcoal, acrylic or markers) to start each project from settings that suit it
 - Get a step plan for painting it: one value at a time, light to dark or dark to light, with the white paper to leave marked, steps to tick off and a sheet to print
 - Check a painting done by hand: photograph it, mark the paper's corners, and see where it is too light or too dark compared with the reference

@@ -214,6 +214,25 @@ bool gs_mix(const uint8_t *colours, const uint32_t *swatches, uint32_t n, int32_
 void gs_swatch_colour(const uint8_t *rgba, uint32_t width, uint32_t height, float x, float y,
                       float white_x, float white_y, uint8_t *out);
 
+/* A picture for working on paper. kind 0 edges; 1 warm and cool; 2 outlines to
+   transfer (a pale, b mirrored); 3 value sketch a of a crop of shape aspect.
+   Pass no rgba to learn the size. found: four floats, the shares warm and cool,
+   or the sketch's crop as left, top, width, height. */
+void gs_paper_picture(const GsCanvas *canvas, uint32_t kind, uint32_t a, uint32_t b, float aspect,
+                      uint32_t *width, uint32_t *height, float *found, uint8_t *rgba);
+
+/* Grid squares of `cell` cm on a drawing width x height cm; all 0 to count
+   squares again. */
+void gs_set_real_cell(GsCanvas *canvas, float cell, float width, float height);
+
+/* Writes a part of the canvas, paint included, as a new study in `folder`. */
+bool gs_cut_into(const GsCanvas *canvas, float left, float top, float width, float height,
+                 const char *folder);
+
+/* The A4 pages a drawing of this size in cm takes to transfer. */
+void gs_transfer_pages(float width, float height, uint32_t *columns, uint32_t *rows,
+                       bool *landscape);
+
 /* The tone of a sheet photographed with white paper beside it, in percent. */
 uint32_t gs_paper_tone(const uint8_t *rgba, uint32_t width, uint32_t height);
 

@@ -1142,6 +1142,105 @@ pub extern "system" fn Java_dev_grayscales_app_Engine_paperTone<'l>(
     }
 }
 
+/// A picture for working on paper; see `gs_paper_picture`. Returns width,
+/// height, four numbers found (in ten-thousandths for shares, pixels for a
+/// crop) and the ARGB pixels.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_paperPicture(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    kind: jint,
+    a: jint,
+    b: jint,
+    aspect: jfloat,
+) -> jintArray {
+    // SAFETY: Kotlin passes only live handles, or 0.
+    let Some(canvas) = (unsafe { canvas(handle) }) else {
+        return std::ptr::null_mut();
+    };
+    let studio = &canvas.studio;
+    let picture = match kind {
+        0 => studio.edge_map(),
+        1 => studio.warm_cool(),
+        2 => studio.outline_sheet(a != 0, b != 0),
+        _ => studio.sketch(a.max(0) as usize, aspect),
+    };
+    let scale = if kind == 1 { 10_000.0 } else { 1.0 };
+    let mut all = vec![picture.width as jint, picture.height as jint];
+    all.extend(picture.found.map(|v| (v * scale).round() as jint));
+    all.extend(argb(&picture.rgba));
+    int_array(&env, &all)
+}
+
+/// Width and height of the copy of the picture that is analysed.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_checkSize(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jintArray {
+    // SAFETY: Kotlin passes only live handles, or 0.
+    let Some(canvas) = (unsafe { canvas(handle) }) else {
+        return std::ptr::null_mut();
+    };
+    let (width, height) = canvas.studio.check_size();
+    int_array(&env, &[width as jint, height as jint])
+}
+
+/// Grid squares in centimetres; see `gs_set_real_cell`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_setRealCell(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    cell: jfloat,
+    width: jfloat,
+    height: jfloat,
+) {
+    // SAFETY: Kotlin passes only live handles, or 0.
+    if let Some(canvas) = unsafe { canvas(handle) } {
+        canvas.studio.set_real_cell(cell, width, height);
+    }
+}
+
+/// Writes a part of the canvas, paint included, as a new study.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_cutInto<'l>(
+    mut env: JNIEnv<'l>,
+    _: JObject<'l>,
+    handle: jlong,
+    left: jfloat,
+    top: jfloat,
+    width: jfloat,
+    height: jfloat,
+    folder: JString<'l>,
+) -> jboolean {
+    let Ok(folder) = env.get_string(&folder) else {
+        return 0;
+    };
+    let folder: String = folder.into();
+    // SAFETY: Kotlin passes only live handles, or 0.
+    let Some(canvas) = (unsafe { canvas(handle) }) else {
+        return 0;
+    };
+    let rect = [left, top, left + width, top + height];
+    let done = canvas.studio.cut_into(rect, Path::new(&folder));
+    done.unwrap_or(false) as jboolean
+}
+
+/// Columns, rows and 1 for landscape: the A4 pages of a transfer sheet.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_transferPages(
+    env: JNIEnv,
+    _: JObject,
+    width: jfloat,
+    height: jfloat,
+) -> jintArray {
+    let (landscape, columns, rows) = gs_studio::transfer_pages(width, height);
+    int_array(&env, &[columns as jint, rows as jint, landscape as jint])
+}
+
 /// Width, height and ARGB pixels of the study sheet, or null.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_grayscales_app_Engine_studySheet(

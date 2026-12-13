@@ -37,6 +37,7 @@ struct GrayscalesApp: App {
                 Button("Step plan") { if !model.atHome { model.asked = .plan } }
                 Button("Check my work") { if !model.atHome { model.asked = .check } }
                 Button("My materials") { if !model.atHome { model.asked = .materials } }
+                Button("Paper and studio") { if !model.atHome { model.asked = .studio } }
                 Button("Zoom in") { editor?.zoom(by: 1.25) }.keyboardShortcut("+")
                 Button("Zoom out") { editor?.zoom(by: 0.8) }.keyboardShortcut("-")
                 Button("Fit to screen") { editor?.resetView() }.keyboardShortcut("0")

@@ -157,12 +157,50 @@ pub struct Checked {
 
 struct ValueGroups {
     groups: Vec<u8>,
+    /// The simplified values the groups are cut from.
+    shapes: Gray,
     reference: Vec<u8>,
     gray: Gray,
     cuts: Vec<u16>,
     width: usize,
     height: usize,
     sigma: f32,
+}
+
+/// An RGBA picture with each channel blurred.
+fn smoothed(rgba: &[u8], w: usize, h: usize, sigma: f32) -> Vec<u8> {
+    let planes: Vec<Vec<u8>> = (0..3)
+        .map(|c| {
+            let plane = Gray {
+                width: w,
+                height: h,
+                data: rgba.iter().skip(c).step_by(4).copied().collect(),
+            };
+            analysis::blur(&plane, sigma).data
+        })
+        .collect();
+    (0..w * h)
+        .flat_map(|i| [planes[0][i], planes[1][i], planes[2][i], 255])
+        .collect()
+}
+
+/// An RGBA picture made from the reference, and what was found in making it.
+pub struct Picture {
+    pub rgba: Vec<u8>,
+    pub width: usize,
+    pub height: usize,
+    pub found: [f32; 4],
+}
+
+impl Picture {
+    fn whole(rgba: Vec<u8>, width: usize, height: usize) -> Picture {
+        Picture {
+            rgba,
+            width,
+            height,
+            found: [0.0; 4],
+        }
+    }
 }
 
 /// The gray of paper that is `percent` of white, unless it is white.
@@ -354,6 +392,7 @@ impl Studio {
         };
         ValueGroups {
             groups: analysis::group(&shapes, &cuts),
+            shapes,
             reference,
             gray,
             cuts,
@@ -392,23 +431,68 @@ impl Studio {
         analysis::whites(&v.groups, &light.data, v.width, v.cuts.len() + 1, top)
     }
 
+    /// The borders between values as lines to transfer, pale for watercolour,
+    /// mirrored for rubbing through. Twice the size `check_size` gives.
+    pub fn outline_sheet(&self, pale: bool, mirrored: bool) -> Picture {
+        let v = self.value_groups();
+        let (rgba, width, height) = analysis::outline_sheet(&v.shapes, &v.cuts, pale, mirrored);
+        Picture::whole(rgba, width, height)
+    }
+
+    /// Which borders are firm, soft or lost.
+    pub fn edge_map(&self) -> Picture {
+        let v = self.value_groups();
+        let light = analysis::blur(&v.gray, 1.5);
+        Picture::whole(analysis::edge_map(&light, &v.groups), v.width, v.height)
+    }
+
+    /// Warm and cool areas; `found` holds the shares of each.
+    pub fn warm_cool(&self) -> Picture {
+        let (reference, (w, h), block) = self.shape_copy();
+        let smooth = smoothed(&reference, w, h, self.value_sigma(block));
+        let (rgba, warm, cool) = analysis::warm_cool(&smooth);
+        Picture {
+            found: [warm, cool, 0.0, 0.0],
+            ..Picture::whole(rgba, w, h)
+        }
+    }
+
+    /// Value sketch `index` (0 to 3) of a crop of the shape `aspect`, or of the
+    /// picture's own shape if that is 0. `found` is the crop in canvas pixels:
+    /// left, top, width, height.
+    pub fn sketch(&self, index: usize, aspect: f32) -> Picture {
+        const VALUES: [usize; 4] = [2, 3, 4, 3];
+        let (small, (w, h), block) = self.shape_copy();
+        let measure = self.settings.measure;
+        let gray = analysis::to_gray(&small, w, h, measure);
+        let aspect = if aspect > 0.0 {
+            aspect
+        } else {
+            w as f32 / h as f32
+        };
+        let index = index.min(3);
+        let [left, top, cw, ch] = analysis::crops(&gray, aspect)[index];
+        let cut: Vec<u8> = (top..top + ch)
+            .flat_map(|y| &small[(y * w + left) * 4..(y * w + left + cw) * 4])
+            .copied()
+            .collect();
+        // Sketches are for the big masses.
+        let sigma = (cw.max(ch) as f32 / 160.0).max(self.value_sigma(block));
+        let rgba = grays(&cut, cw, ch, VALUES[index], sigma, measure);
+        // The canvas may not divide evenly by the block.
+        let limit = [self.width, self.height, self.width, self.height];
+        let found = [left, top, cw, ch].map(|v| v * block);
+        Picture {
+            found: std::array::from_fn(|i| (found[i] as u32).min(limit[i]) as f32),
+            ..Picture::whole(rgba, cw, ch)
+        }
+    }
+
     /// The reference seen through a set of the artist's own colours.
     pub fn materials(&self, set: &MaterialSet, limit: usize) -> Materials {
         let v = self.value_groups();
         let (w, h) = (v.width, v.height);
-        let planes: Vec<Vec<u8>> = (0..3)
-            .map(|c| {
-                let plane = Gray {
-                    width: w,
-                    height: h,
-                    data: v.reference.iter().skip(c).step_by(4).copied().collect(),
-                };
-                analysis::blur(&plane, v.sigma).data
-            })
-            .collect();
-        let smooth: Vec<u8> = (0..w * h)
-            .flat_map(|i| [planes[0][i], planes[1][i], planes[2][i], 255])
-            .collect();
+        let smooth = smoothed(&v.reference, w, h, v.sigma);
         let paper = set.paper.map(paper_colour);
         // Opaque paint and watercolour reach colours between their swatches.
         let reach = match set.kind {
@@ -738,5 +822,22 @@ mod tests {
         );
         assert!(studio.plan_step(0, false, 50).is_some());
         assert_eq!(studio.whites().0.len(), seen.reference.len());
+    }
+
+    #[test]
+    fn the_paper_aids_cover_the_picture() {
+        let studio = Studio::open(None, Some(crate::test_image(400, 300)), 400, 300);
+        let (w, h) = studio.check_size();
+        let lines = studio.outline_sheet(true, false);
+        assert_eq!((lines.width, lines.height), (w * 2, h * 2));
+        assert_eq!(studio.edge_map().rgba.len(), w * h * 4);
+        assert_eq!(studio.warm_cool().rgba.len(), w * h * 4);
+        for i in 0..4 {
+            let sketch = studio.sketch(i, 0.75);
+            assert_eq!(sketch.rgba.len(), sketch.width * sketch.height * 4);
+            let [left, top, cw, ch] = sketch.found;
+            assert!(left + cw <= 400.0 && top + ch <= 300.0);
+            assert!((cw / ch - 0.75).abs() < 0.02);
+        }
     }
 }

@@ -8,12 +8,15 @@ mod thumb;
 mod tools;
 
 pub use backup::{backup, restore};
-pub use gs_analysis::{Candidate, paper_tone, swatch_colour};
+pub use gs_analysis::{
+    A4, Candidate, PAGE_MARGIN, PAGE_OVERLAP, paper_tone, swatch_colour, transfer_pages,
+};
 pub use gs_brush::{Brush, Kind, Pattern, Sample};
 pub use gs_core::{Blend, MAX_LAYERS, Move, Props};
 pub use gs_render::{Adjust, Outline, View};
 pub use study::{
-    Background, Checked, MaterialSet, Materials, SetKind, filter_frame, mix_report, paper_colour,
+    Background, Checked, MaterialSet, Materials, Picture, SetKind, filter_frame, mix_report,
+    paper_colour,
 };
 pub use tools::Finish;
 
@@ -368,6 +371,8 @@ pub struct Studio {
     focus_points: Vec<[f32; 2]>,
     /// The part about to be cropped to, as [left, top, right, bottom].
     crop: Option<[f32; 4]>,
+    /// The side of a grid square in canvas pixels, when given in centimetres.
+    real_cell: Option<f32>,
     pub brush: Brush,
     /// Draw straight lines from where the touch began to where it is.
     straight: bool,
@@ -465,6 +470,7 @@ impl Studio {
             },
             histogram: [0; 256],
             crop: None,
+            real_cell: None,
             brush: Brush::default(),
             straight: false,
             stroke: None,
@@ -1017,11 +1023,24 @@ impl Studio {
     /// Writes the marked part, paint included, as a new study in `folder`.
     /// This study is left as it was. False if the mark is missing or tiny.
     pub fn crop_into(&self, folder: &Path) -> std::io::Result<bool> {
-        let Some([left, top, right, bottom]) = self.crop.map(|r| r.map(|v| v.round() as usize))
-        else {
-            return Ok(false);
-        };
-        let (w, h) = (right - left, bottom - top);
+        match self.crop {
+            Some(rect) => self.cut_into(rect, folder),
+            None => Ok(false),
+        }
+    }
+
+    /// As `crop_into`, for a part given as left, top, right, bottom in canvas
+    /// pixels.
+    pub fn cut_into(&self, rect: [f32; 4], folder: &Path) -> std::io::Result<bool> {
+        let (width, height) = (self.width as f32, self.height as f32);
+        let [left, top, right, bottom] = [
+            rect[0].clamp(0.0, width),
+            rect[1].clamp(0.0, height),
+            rect[2].clamp(0.0, width),
+            rect[3].clamp(0.0, height),
+        ]
+        .map(|v| v.round() as usize);
+        let (w, h) = (right.saturating_sub(left), bottom.saturating_sub(top));
         if w < MIN_CROP || h < MIN_CROP {
             return Ok(false);
         }
@@ -1051,6 +1070,20 @@ impl Studio {
         copy.keep_in(folder)?;
         copy.flush();
         Ok(true)
+    }
+
+    /// Gives grid squares a side of `cell` cm, with the picture drawn as large
+    /// as fits `width` x `height` cm. All 0 goes back to counting squares.
+    pub fn set_real_cell(&mut self, cell: f32, width: f32, height: f32) {
+        let side = (cell > 0.0 && width > 0.0 && height > 0.0).then(|| {
+            let per_pixel = (width / self.width as f32).min(height / self.height as f32);
+            // Never so fine that the grid is all lines.
+            (cell / per_pixel).max(4.0)
+        });
+        if side != self.real_cell {
+            self.real_cell = side;
+            self.focus = None;
+        }
     }
 
     /// The size of a grid cell in canvas pixels, if there is a grid.
@@ -1163,7 +1196,9 @@ impl Studio {
                 rows: g.rows,
             },
             GridKind::Squares => Grid::Square {
-                cell: self.width.min(self.height) as f32 / g.squares.max(1) as f32,
+                cell: self.real_cell.unwrap_or_else(|| {
+                    self.width.min(self.height) as f32 / g.squares.max(1) as f32
+                }),
             },
         })
     }
@@ -1643,6 +1678,20 @@ mod tests {
         studio.settings.flip = true;
         let [x, y] = studio.to_canvas([10.0, 10.0], (100.0, 50.0));
         assert_eq!(studio.pick(x, y).unwrap().group, 1);
+    }
+
+    #[test]
+    fn grid_squares_can_be_given_in_centimetres() {
+        let mut studio = Studio::new(halves(600, 400), 600, 400);
+        studio.set_grid(GridSettings {
+            kind: GridKind::Squares,
+            ..Default::default()
+        });
+        // 600 pixels drawn 30 cm wide: 2 cm is 40 pixels.
+        studio.set_real_cell(2.0, 30.0, 25.0);
+        assert_eq!(studio.cell_size(), Some([40.0, 40.0]));
+        studio.set_real_cell(0.0, 0.0, 0.0);
+        assert!(studio.cell_size().unwrap()[0] > 40.0);
     }
 
     #[test]

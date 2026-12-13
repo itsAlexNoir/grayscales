@@ -66,6 +66,14 @@ fun rememberSources(use: (Uri) -> Unit): List<Pair<String, () -> Unit>> {
     )
 }
 
+/** Writes a PDF and offers it to other apps, the print service among them. */
+fun sharePdfDocument(context: Context, document: PdfDocument, name: String) {
+    val (file, uri) = shareable(context, name)
+    file.outputStream().use { document.writeTo(it) }
+    document.close()
+    send(context, uri, "application/pdf")
+}
+
 /** A file in the cache that another app can be given access to. */
 private fun shareable(context: Context, name: String): Pair<File, Uri> {
     val folder = context.cacheDir.resolve("shared").apply { mkdirs() }

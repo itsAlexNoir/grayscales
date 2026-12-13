@@ -64,6 +64,7 @@ class CanvasView(context: Context, private val model: Model) :
                 this@CanvasView.engine, gridKind, columns, rows, squares, gridColor, gridOpacity,
                 gridWidth, diagonals, labels, zoomToCell, hideOthers,
             )
+            setRealCell()
             Engine.brush(this@CanvasView.engine, brush())
             if (focus == Focus.OFF) Engine.clearFocus(this@CanvasView.engine)
         }
