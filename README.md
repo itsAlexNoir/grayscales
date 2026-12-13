@@ -26,17 +26,31 @@ Everything runs on the device. There are no accounts and no servers.
 - Blur or remove the background, around a subject found by the system or around the points you tap
 - Study sheet with the photo, a notan, three values and six values on one page
 
-**Camera and tracing**
+**Planning a study**
 
-- See the camera live in values and start a project from what you see
+- Choose what you work in (watercolour, pencil, charcoal, acrylic or markers) to start each project from settings that suit it
+- Get a step plan: one value at a time, light to dark or dark to light, with steps to tick off and a sheet to print
 - Keep your white paper: see which areas and small highlights to leave unpainted
 - Work on toned paper: darks first, then white chalk
-- Add your own markers, pencils and paints from a photo of their swatches, see a picture with only those, get mixing hints and see what your set is missing
-- Fit a picture to your paper or canvas: crop to its shape, grid in centimetres, print outlines at real size to transfer
-- Compare four value sketches, see which edges are firm, soft or lost, and what is warm or cool
-- Time a study or wait out drying
-- Choose what you work in (watercolour, pencil, charcoal, acrylic or markers) to start each project from settings that suit it
-- Get a step plan for painting it: one value at a time, light to dark or dark to light, with the white paper to leave marked, steps to tick off and a sheet to print
+- Compare four value sketches with different crops, and keep the one you like
+- See which edges are firm, soft or lost, and what is warm or cool
+- Time a study, or wait out drying (the timers sound only while the app is open)
+
+**Your materials**
+
+- Add your markers, pencils and paints from a photo of their swatches
+- See a picture with only those, or with the best 3, 6 or 12
+- Get marker coats, a pencil or charcoal value scale, and paint mixes (a rough first guess, so try a swatch)
+- See what your set cannot reach
+
+**Paper and canvas**
+
+- Crop to A5 to A3, 24 x 32 cm, 30 x 40 cm, square or your own size, with a margin for masking tape
+- Print the outlines at real size on A4 pages that join up, to transfer them; pale or mirrored if you like
+
+**Camera and checking**
+
+- See the camera live in values and start a project from what you see
 - Check a painting done by hand: photograph it, mark the paper's corners, and see where it is too light or too dark compared with the reference
 - Lay the picture over the camera to trace onto paper, with the device on a stand
 - Anchor the picture to a table with AR (ARKit or ARCore), using the four corners of the paper
@@ -45,6 +59,7 @@ Everything runs on the device. There are no accounts and no servers.
 **Grid**
 
 - Set columns and rows, or use square cells
+- With a paper size chosen, give the squares their side in centimetres
 - Diagonals, cell labels, line colour, thickness and opacity
 - Focus on one cell, hide the others and step between cells
 
@@ -155,7 +170,8 @@ It runs the engine's tests, including the memory, speed and brush checks, then b
 ## What has been tested
 
 - The engine has automated tests, and both apps build.
-- The iPad app runs on an iPad Air (3rd generation), and the Android app on a Galaxy S24 and in an emulator. Not every feature has been tried by hand on the devices.
+- The iPad app runs on an iPad Air (3rd generation), the Mac app on Apple silicon, and the Android app on a Galaxy S24 and in an emulator. Not every feature has been tried by hand, and the newest ones mostly in the emulator only.
+- Step plans, materials and paper sizes have not been tried on real paintings, swatches or printed sheets.
 - Memory on the iPad with 8 layers: about 290 MB just after opening, against a target of 300 MB. It has not been measured after a long drawing session.
 - Pen latency has not been measured.
 
