@@ -15,6 +15,7 @@ echo "== engine"
     cargo fmt --check
     cargo clippy -q --all-targets -- -D warnings
     cargo clippy -q -p gs-ffi --target aarch64-apple-ios -- -D warnings
+    cargo clippy -q -p gs-ffi --target aarch64-apple-ios-macabi -- -D warnings
     cargo test -q
     cargo test -q --release -p gs-studio --test budget
 )
@@ -33,6 +34,10 @@ trap 'cp "$out"/*.xcstrings app/iosApp/Grayscales/' EXIT
     xcodebuild -quiet -exportLocalizations -project Grayscales.xcodeproj \
         -localizationPath "$out/l10n" -exportLanguage es -sdk iphoneos
 )
+
+echo "== Mac"
+xcodebuild -quiet -project app/iosApp/Grayscales.xcodeproj -scheme Grayscales -configuration Release \
+    -destination 'generic/platform=macOS,variant=Mac Catalyst' -derivedDataPath "$out/mac" build
 
 echo "== translations and size"
 python3 -I scripts/check_app.py "$out"

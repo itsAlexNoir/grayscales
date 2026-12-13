@@ -51,6 +51,16 @@
         }
       }
     },
+    "%lld%%": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld %%"
+          }
+        }
+      }
+    },
     "%lld|%lld: %lld%%": {
       "localizations": {
         "es": {
@@ -157,6 +167,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Copia"
+          }
+        }
+      }
+    },
+    "Blank": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En blanco"
           }
         }
       }
@@ -341,6 +361,16 @@
         }
       }
     },
+    "Continue": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar"
+          }
+        }
+      }
+    },
     "Contrast": {
       "localizations": {
         "es": {
@@ -371,12 +401,12 @@
         }
       }
     },
-    "Crop to a new study": {
+    "Crop to a new project": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recortar a un estudio nuevo"
+            "value": "Recortar a un proyecto nuevo"
           }
         }
       }
@@ -431,22 +461,12 @@
         }
       }
     },
-    "Delete study": {
+    "Delete this project and its drawing?": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eliminar estudio"
-          }
-        }
-      }
-    },
-    "Delete this study and its drawing?": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "¿Eliminar este estudio y su dibujo?"
+            "value": "¿Eliminar este proyecto y su dibujo?"
           }
         }
       }
@@ -461,12 +481,32 @@
         }
       }
     },
+    "Details": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detalles"
+          }
+        }
+      }
+    },
     "Diagonals": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Diagonales"
+          }
+        }
+      }
+    },
+    "Divider between colour and values": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Divisor entre color y valores"
           }
         }
       }
@@ -587,6 +627,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Atenuar la foto"
+          }
+        }
+      }
+    },
+    "File": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archivo"
           }
         }
       }
@@ -1071,6 +1121,16 @@
         }
       }
     },
+    "New project": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proyecto nuevo"
+          }
+        }
+      }
+    },
     "NSCameraUsageDescription": {
       "localizations": {
         "es": {
@@ -1086,17 +1146,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Para guardar tu estudio como imagen."
-          }
-        }
-      }
-    },
-    "New study": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nuevo estudio"
+            "value": "Para guardar tu proyecto como imagen."
           }
         }
       }
@@ -1181,6 +1231,26 @@
         }
       }
     },
+    "Open": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir"
+          }
+        }
+      }
+    },
+    "Open…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir…"
+          }
+        }
+      }
+    },
     "Or keep only what you tap": {
       "localizations": {
         "es": {
@@ -1217,6 +1287,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Superponer"
+          }
+        }
+      }
+    },
+    "Photo": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foto"
           }
         }
       }
@@ -1341,22 +1421,32 @@
         }
       }
     },
+    "Projects": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proyectos"
+          }
+        }
+      }
+    },
+    "Projects restored: %d": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proyectos restaurados: %d"
+          }
+        }
+      }
+    },
     "Recent colour": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Color reciente"
-          }
-        }
-      }
-    },
-    "Recent studies": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Estudios recientes"
           }
         }
       }
@@ -1471,6 +1561,16 @@
         }
       }
     },
+    "See a picture in a few clear values, grid it and draw over it.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ve una imagen en pocos valores claros, cuadricúlala y dibuja encima."
+          }
+        }
+      }
+    },
     "Select": {
       "localizations": {
         "es": {
@@ -1527,6 +1627,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Compartir"
+          }
+        }
+      }
+    },
+    "Share PNG": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compartir PNG"
           }
         }
       }
@@ -1641,6 +1751,16 @@
         }
       }
     },
+    "Start a project": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empezar un proyecto"
+          }
+        }
+      }
+    },
     "Start again": {
       "localizations": {
         "es": {
@@ -1671,32 +1791,12 @@
         }
       }
     },
-    "Studies restored: %d": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Estudios restaurados: %d"
-          }
-        }
-      }
-    },
     "Study sheet": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Lámina de estudio"
-          }
-        }
-      }
-    },
-    "Study this picture": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Estudiar esta imagen"
           }
         }
       }
@@ -1811,6 +1911,16 @@
         }
       }
     },
+    "Today": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoy"
+          }
+        }
+      }
+    },
     "Trace on paper": {
       "localizations": {
         "es": {
@@ -1847,6 +1957,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Deshacer"
+          }
+        }
+      }
+    },
+    "Untitled": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin título"
           }
         }
       }
@@ -1897,6 +2017,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Visible"
+          }
+        }
+      }
+    },
+    "Yesterday": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayer"
+          }
+        }
+      }
+    },
+    "Zoom in": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ampliar"
+          }
+        }
+      }
+    },
+    "Zoom out": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reducir"
           }
         }
       }

@@ -1,28 +1,17 @@
 import Combine
-import PhotosUI
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct ContentView: View {
-    @StateObject private var model = Model()
-    @State private var picked: PhotosPickerItem?
-    @State private var showingPhotos = false
-    @State private var showingFiles = false
-    @State private var showingCamera = false
+    @ObservedObject var model: Model
     @State private var showingGrid = false
     @State private var showingValues = false
     @State private var showingAdjust = false
-    @State private var showingGallery = false
     @State private var showingBrush = false
     @State private var showingLayers = false
     @State private var showingProject = false
-    /// The next photo picked goes under the drawing instead of starting a study.
-    @State private var replacing = false
     @State private var shared: Shared?
     @State private var showingBackground = false
-    @State private var showingLive = false
     @State private var tracing: Traced?
-    @Environment(\.scenePhase) private var phase
     private let blink = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -63,63 +52,46 @@ struct ContentView: View {
             if !model.fullScreen { bottomBar }
         }
         .statusBarHidden(model.fullScreen)
-        .photosPicker(isPresented: $showingPhotos, selection: $picked, matching: .images)
-        .fileImporter(isPresented: $showingFiles, allowedContentTypes: [.image]) { result in
-            guard let url = try? result.get() else { return }
-            let allowed = url.startAccessingSecurityScopedResource()
-            defer { if allowed { url.stopAccessingSecurityScopedResource() } }
-            if let data = try? Data(contentsOf: url), let photo = Photo(data: data) {
-                use(photo)
-            }
-        }
-        .fullScreenCover(isPresented: $showingCamera) {
-            CameraPicker { image in
-                if let photo = Photo(image: image) { use(photo) }
-            }
-            .ignoresSafeArea()
-        }
         .sheet(isPresented: $showingBackground) { BackgroundPanel(model: model) }
-        .fullScreenCover(isPresented: $showingLive) { LiveValues(model: model) }
         .fullScreenCover(item: $tracing) { TraceView(picture: $0.image) }
-        .sheet(isPresented: $showingGallery) { GalleryView(model: model) }
-        .sheet(isPresented: $showingProject) { ProjectView(model: model) }
-        .sheet(item: $shared) { ShareSheet(url: $0.url) }
-        .onReceive(blink) { _ in
-            if model.selectMode == .blink && model.selected >= 0 { model.blinkOn.toggle() }
+        .sheet(isPresented: $showingProject) {
+            if let id = model.study?.id { ProjectView(id: id, project: $model.project) }
         }
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = model.keepAwake }
+        .sharing($shared)
+        .onChange(of: model.asked) { _, command in
+            guard let command else { return }
+            model.asked = nil
+            perform(command)
+        }
+        .onReceive(blink) { _ in
+            if !model.atHome && model.selectMode == .blink && model.selected >= 0 {
+                model.blinkOn.toggle()
+            }
+        }
         .onChange(of: model.keepAwake) { _, on in
             UIApplication.shared.isIdleTimerDisabled = on
         }
-        .onChange(of: phase) { _, phase in
-            if phase != .active { model.save() }
-        }
-        .onChange(of: picked) { _, item in
-            Task {
-                if let data = try? await item?.loadTransferable(type: Data.self),
-                    let photo = Photo(data: data)
-                {
-                    await MainActor.run {
-                        use(photo)
-                        // So that picking the same photo again starts another study.
-                        picked = nil
-                    }
-                }
-            }
+    }
+
+    /// What was chosen in the menu bar.
+    private func perform(_ command: Model.Command) {
+        switch command {
+        case .png: sharePNG()
         }
     }
 
-    private func use(_ photo: Photo) {
-        if replacing {
-            replacing = false
-            model.canvas?.replaceReference(photo)
-        } else {
-            model.start(photo)
+    private func sharePNG() {
+        if let image = model.canvas?.export(), let url = png(of: image) {
+            shared = Shared(url: url)
         }
     }
 
     private var topBar: some View {
         bar {
+            Button { model.goHome() } label: {
+                Image(systemName: "house")
+            }
+            .accessibilityLabel("Projects")
             Menu {
                 sources(replace: false)
                 Button("Blank page", systemImage: "doc") {
@@ -128,11 +100,7 @@ struct ContentView: View {
             } label: {
                 Image(systemName: "photo.badge.plus")
             }
-            .accessibilityLabel("New study")
-            Button { showingGallery = true } label: {
-                Image(systemName: "square.grid.2x2")
-            }
-            .accessibilityLabel("Recent studies")
+            .accessibilityLabel("New project")
             Button { showingProject = true } label: {
                 Image(systemName: "info.circle")
             }
@@ -170,7 +138,7 @@ struct ContentView: View {
                 Button("Background", systemImage: "person.and.background.dotted") {
                     showingBackground = true
                 }
-                Button("Live camera values", systemImage: "camera.viewfinder") { showingLive = true }
+                Button("Live camera values", systemImage: "camera.viewfinder") { model.pick(.live) }
                 Button("Trace on paper", systemImage: "square.on.square.dashed") {
                     if let image = model.canvas?.export() { tracing = Traced(image: image) }
                 }
@@ -182,7 +150,9 @@ struct ContentView: View {
                 Button("Print corner markers", systemImage: "viewfinder") {
                     if let url = cornerMarkers() { shared = Shared(url: url) }
                 }
+                #if !targetEnvironment(macCatalyst)
                 Toggle("Fingers move the view", systemImage: "hand.draw", isOn: $model.fingersMove)
+                #endif
                 Button("Crop", systemImage: "crop") { model.tool = .crop }
                 Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") {
                     model.fullScreen = true
@@ -190,11 +160,7 @@ struct ContentView: View {
                 Toggle("Keep screen on", systemImage: "sun.max", isOn: $model.keepAwake)
                 Divider()
                 Menu("Share") {
-                    Button("PNG") {
-                        if let image = model.canvas?.export(), let url = png(of: image) {
-                            shared = Shared(url: url)
-                        }
-                    }
+                    Button("PNG") { sharePNG() }
                     Button("JPEG") {
                         if let image = model.canvas?.export(), let url = jpeg(of: image) {
                             shared = Shared(url: url)
@@ -222,20 +188,14 @@ struct ContentView: View {
     }
 
     @ViewBuilder private func sources(replace: Bool) -> some View {
-        Button("Photos", systemImage: "photo") {
-            replacing = replace
-            showingPhotos = true
-        }
-        Button("Files", systemImage: "folder") {
-            replacing = replace
-            showingFiles = true
-        }
+        Button("Photos", systemImage: "photo") { model.pick(.photos, replacing: replace) }
+        Button("Files", systemImage: "folder") { model.pick(.files, replacing: replace) }
+        // On a Mac, "Live camera values" takes the picture instead.
+        #if !targetEnvironment(macCatalyst)
         if UIImagePickerController.isSourceTypeAvailable(.camera) {
-            Button("Camera", systemImage: "camera") {
-                replacing = replace
-                showingCamera = true
-            }
+            Button("Camera", systemImage: "camera") { model.pick(.camera, replacing: replace) }
         }
+        #endif
     }
 
     @ViewBuilder private var focusButtons: some View {
@@ -328,7 +288,7 @@ struct ContentView: View {
         HStack(spacing: 16) {
             Text("Drag a rectangle")
             Button("Cancel") { model.tool = .draw }
-            Button("Crop to a new study") {
+            Button("Crop to a new project") {
                 let id = Library.newID()
                 if model.canvas?.crop(into: Library.folder(id).path) == true {
                     model.tool = .draw

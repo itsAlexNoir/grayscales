@@ -8,6 +8,24 @@ final class Model: ObservableObject {
     /// What a touch on the picture does.
     enum Tool { case draw, select, fill, focus, eyedropper, crop }
 
+    /// Asked for from the menu bar, done by the editor.
+    enum Command { case png }
+    @Published var asked: Command?
+
+    /// Where a picture or a backup is being fetched from.
+    enum Source { case photos, files, camera, live, backup }
+    @Published var picking: Source?
+    /// The last one asked for; `picking` is already cleared when a file arrives.
+    private(set) var wanted = Source.photos
+    /// The next picture goes under the drawing instead of starting a project.
+    var replacing = false
+    /// The home page is showing.
+    @Published var atHome = true
+    /// Raised when the list of projects has changed.
+    @Published var revision = 0
+    /// Something to tell the user.
+    @Published var notice: String?
+
     /// What is done to the selected value group.
     enum SelectMode: Int { case highlight, blink, isolate }
 
@@ -115,18 +133,23 @@ final class Model: ObservableObject {
     /// Degrees.
     @Published var selectionTurn = 0.0
     @Published var project = Project() {
-        didSet { if !switching && project != oldValue { Library.save(project, for: study.id) } }
+        didSet {
+            if !switching, let study, project != oldValue { Library.save(project, for: study.id) }
+        }
     }
     /// Set while another study's details are being read.
     private var switching = false
     private var lastMark: Date?
-    @Published var study = Study(id: Library.recent().first ?? Library.newID()) {
+    /// The project in the editor; none until one is opened.
+    @Published var study: Study? {
         didSet {
             focus = .off
             selection = 0
+            tool = .draw
+            fullScreen = false
             lastMark = nil
             switching = true
-            project = Library.project(study.id)
+            project = study.map { Library.project($0.id) } ?? Project()
             switching = false
         }
     }
@@ -144,10 +167,6 @@ final class Model: ObservableObject {
 
     // The controls are remembered; the photo and drawing are the engine's job.
     init() {
-        Library.touch(study.id)
-        switching = true
-        project = Library.project(study.id)
-        switching = false
         let d = UserDefaults.standard
         func int(_ key: String) -> Int? { d.object(forKey: key) as? Int }
         func number(_ key: String) -> Double? { d.object(forKey: key) as? Double }
@@ -200,25 +219,78 @@ final class Model: ObservableObject {
         self.colour = colour("colour") ?? self.colour
     }
 
-    /// Starts a new study of a photo.
+    /// Starts a new project from a picture.
     func start(_ photo: Photo) {
+        leave()
         let id = Library.newID()
         Library.touch(id)
         study = Study(id: id, photo: photo)
+        atHome = false
+    }
+
+    /// A picked picture: a new project, or a new reference for this one.
+    func use(_ photo: Photo) {
+        if replacing {
+            replacing = false
+            canvas?.replaceReference(photo)
+        } else {
+            start(photo)
+        }
+    }
+
+    func pick(_ source: Source, replacing: Bool = false) {
+        self.replacing = replacing
+        wanted = source
+        picking = source
     }
 
     func open(_ id: String) {
-        guard id != study.id else { return }
         Library.touch(id)
-        study = Study(id: id)
+        if id != study?.id {
+            leave()
+            study = Study(id: id)
+        }
+        atHome = false
+    }
+
+    /// Finishes with what is on the canvas, so that it is on disk.
+    private func leave() {
+        canvas?.settle()
+    }
+
+    func goHome() {
+        leave()
+        save()
+        tool = .draw
+        fullScreen = false
+        atHome = true
     }
 
     func delete(_ id: String) {
+        if id == study?.id {
+            // Closed first, or saving would bring the folder back.
+            canvas?.close()
+            study = nil
+        }
         Library.delete(id)
-        guard id == study.id else { return }
-        let next = Library.recent().first ?? Library.newID()
-        Library.touch(next)
-        study = Study(id: next)
+        revision += 1
+    }
+
+    /// Every project in one file.
+    func backup() -> URL? {
+        canvas?.settle()
+        let url = FileManager.default.temporaryDirectory.appending(path: "grayscales-backup.gsb")
+        return gs_backup(nil, Library.studies, url.path) >= 0 ? url : nil
+    }
+
+    func restore(_ url: URL) {
+        notice =
+            switch gs_restore(url.path, Library.studies) {
+            case -1: String(localized: "That file is not a whole backup")
+            case 0: String(localized: "Everything in it is here already")
+            case let count: String(localized: "Projects restored: \(count)")
+            }
+        revision += 1
     }
 
     func save() {

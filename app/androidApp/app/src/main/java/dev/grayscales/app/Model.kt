@@ -56,9 +56,16 @@ val brushNames get() = listOf(tr(R.string.s_ink), tr(R.string.s_pencil), tr(R.st
 class Model(app: Application) : AndroidViewModel(app) {
     val library = Library(app)
 
-    /** The id of the study on screen. */
-    var study by mutableStateOf(library.recent().firstOrNull() ?: library.newId())
+    /** The id of the project in the editor, or empty before one is opened. */
+    var study by mutableStateOf("")
         private set
+
+    /** The home page is showing; the editor keeps its project and undo history. */
+    var atHome by mutableStateOf(true)
+        private set
+
+    /** Counts changes to the projects, so that the home page reads them again. */
+    var revision by mutableIntStateOf(0)
     private val prefs = app.getSharedPreferences("controls", Context.MODE_PRIVATE)
 
     var view by mutableIntStateOf(2)
@@ -250,8 +257,8 @@ class Model(app: Application) : AndroidViewModel(app) {
     /** The next photo picked goes under the drawing instead of starting a study. */
     var replacing = false
 
-    /** The engine's handle. A new one for each study. */
-    var engine by mutableStateOf(start(null))
+    /** The engine's handle, or 0. A new one for each study. */
+    var engine by mutableStateOf(0L)
         private set
 
     /** Counts the engines, since a new one can be given an old one's address. */
@@ -271,7 +278,7 @@ class Model(app: Application) : AndroidViewModel(app) {
 
     private fun switchTo(id: String, photo: Triple<ByteArray, Int, Int>? = null) {
         // The old study finishes saving before the new one starts.
-        library.saveProject(study, project)
+        if (engine != 0L) library.saveProject(study, project)
         Engine.destroy(engine)
         engine = 0L
         focus = Focus.OFF
@@ -280,22 +287,45 @@ class Model(app: Application) : AndroidViewModel(app) {
         selection = 0
         engine = start(photo)
         generation++
+        atHome = false
     }
 
     fun open(id: String) {
-        if (id != study) switchTo(id)
+        if (id != study) {
+            switchTo(id)
+        } else {
+            library.touch(id)
+            atHome = false
+        }
+    }
+
+    /** Leaves the editor for the home page, with everything on disk. */
+    fun goHome() {
+        if (engine != 0L) {
+            Engine.finishSelection(engine, 0)
+            Engine.flush(engine)
+            library.saveProject(study, project)
+        }
+        use(Tool.DRAW)
+        fullScreen = false
+        atHome = true
+        revision++
     }
 
     fun delete(id: String) {
         // Or saving would bring the folder back.
-        if (id == study) project = Project()
+        if (id == study) {
+            project = Project()
+            Engine.destroy(engine)
+            engine = 0L
+            study = ""
+        }
         library.delete(id)
-        if (id == study) switchTo(library.recent().firstOrNull() ?: library.newId())
+        revision++
     }
 
     // The controls are remembered; the photo and drawing are the engine's job.
     init {
-        project = library.project(study)
         prefs.run {
             view = getInt("view", view)
             groups = getInt("groups", groups)

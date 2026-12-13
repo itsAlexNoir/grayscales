@@ -79,40 +79,45 @@ fun hours(millis: Long): String {
 
 /** Title, notes, state, time spent and photos of the work in progress. */
 @Composable
-fun ProjectSheet(model: Model, dismiss: () -> Unit) {
+fun ProjectSheet(
+    model: Model,
+    id: String,
+    project: Project,
+    edit: (Project) -> Unit,
+    dismiss: () -> Unit,
+) {
     val context = LocalContext.current
-    var photos by remember { mutableStateOf(model.library.timeline(model.study)) }
+    var photos by remember { mutableStateOf(model.library.timeline(id)) }
     val add = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
-            addToTimeline(context.contentResolver::openInputStream, model, uri)
-            photos = model.library.timeline(model.study)
+            addToTimeline(context.contentResolver::openInputStream, model.library.folder(id), uri)
+            photos = model.library.timeline(id)
         }
     }
     Sheet(tr(R.string.s_project), dismiss) {
-        val project = model.project
         OutlinedTextField(
-            project.title, { model.edit(project.copy(title = it)) },
+            project.title, { edit(project.copy(title = it)) },
             Modifier.fillMaxWidth(), label = { Text(tr(R.string.s_title)) }, singleLine = true,
         )
         OutlinedTextField(
-            project.collection, { model.edit(project.copy(collection = it)) },
+            project.collection, { edit(project.copy(collection = it)) },
             Modifier.fillMaxWidth(), label = { Text(tr(R.string.s_collection)) }, singleLine = true,
         )
         OutlinedTextField(
-            project.description, { model.edit(project.copy(description = it)) },
+            project.description, { edit(project.copy(description = it)) },
             Modifier.fillMaxWidth(), label = { Text(tr(R.string.s_description)) }, minLines = 2,
         )
         Bar {
             statuses.forEachIndexed { i, name ->
-                Chip(name, project.status == i) { model.edit(project.copy(status = i)) }
+                Chip(name, project.status == i) { edit(project.copy(status = i)) }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr(R.string.s_time_worked_1_s, hours(project.millis)))
             TextButton(
-                { model.edit(project.copy(millis = (project.millis - 1_800_000).coerceAtLeast(0))) }
+                { edit(project.copy(millis = (project.millis - 1_800_000).coerceAtLeast(0))) }
             ) { Text("−30 min") }
-            TextButton({ model.edit(project.copy(millis = project.millis + 1_800_000)) }) {
+            TextButton({ edit(project.copy(millis = project.millis + 1_800_000)) }) {
                 Text("+30 min")
             }
         }
@@ -134,7 +139,7 @@ fun ProjectSheet(model: Model, dismiss: () -> Unit) {
                     )
                     TextButton({
                         file.delete()
-                        photos = model.library.timeline(model.study)
+                        photos = model.library.timeline(id)
                     }) { Text(tr(R.string.s_remove)) }
                 }
             }
@@ -150,10 +155,10 @@ private fun small(file: File) = runCatching {
 /** Keeps a copy of the chosen photo, named by the time it was added. */
 private fun addToTimeline(
     open: (Uri) -> java.io.InputStream?,
-    model: Model,
+    project: File,
     uri: Uri,
 ) {
-    val folder = model.library.folder(model.study).resolve("timeline").apply { mkdirs() }
+    val folder = project.resolve("timeline").apply { mkdirs() }
     runCatching {
         open(uri)?.use { input ->
             folder.resolve("${System.currentTimeMillis()}.jpg").outputStream().use { input.copyTo(it) }

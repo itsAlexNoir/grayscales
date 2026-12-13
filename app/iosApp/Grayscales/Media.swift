@@ -53,6 +53,21 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
+extension View {
+    /// Hands a file to the share sheet, or on a Mac asks where to save it.
+    func sharing(_ file: Binding<Shared?>) -> some View {
+        #if targetEnvironment(macCatalyst)
+        fileMover(
+            isPresented: Binding(
+                get: { file.wrappedValue != nil }, set: { if !$0 { file.wrappedValue = nil } }),
+            file: file.wrappedValue?.url
+        ) { _ in }
+        #else
+        sheet(item: file) { ShareSheet(url: $0.url) }
+        #endif
+    }
+}
+
 /// Paper sizes in points, 1/72 inch.
 enum Paper: String, CaseIterable {
     case a4 = "A4", a3 = "A3", letter = "Letter"

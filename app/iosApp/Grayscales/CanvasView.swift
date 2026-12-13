@@ -54,6 +54,18 @@ final class CanvasView: UIView {
             tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
             addGestureRecognizer(tap)
         }
+        #if targetEnvironment(macCatalyst)
+        let scroll = UIPanGestureRecognizer(target: self, action: #selector(scrolled))
+        scroll.allowedScrollTypesMask = .all
+        // Only scrolling: dragging with the button down draws.
+        scroll.allowedTouchTypes = []
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched))
+        let twist = UIRotationGestureRecognizer(target: self, action: #selector(twisted))
+        for gesture in [scroll, pinch, twist] {
+            gesture.delegate = self
+            addGestureRecognizer(gesture)
+        }
+        #endif
         NotificationCenter.default.addObserver(
             self, selector: #selector(shortOfMemory),
             name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
@@ -239,10 +251,17 @@ final class CanvasView: UIView {
         return Library.image(rgba, width: Int(w), height: Int(h))
     }
 
-    /// Every study in one file, including what is on screen now.
-    func backup() -> URL? {
-        let url = FileManager.default.temporaryDirectory.appending(path: "grayscales-backup.gsb")
-        return gs_backup(engine, Library.studies, url.path) >= 0 ? url : nil
+    /// Keeps a selection where it is, and waits until the drawing is on disk.
+    func settle() {
+        if gs_selection_state(engine) != 0 { finishSelection(0) }
+        gs_flush(engine)
+    }
+
+    /// Lets go of the project, which is about to be deleted.
+    func close() {
+        gs_destroy(engine)
+        engine = nil
+        study = nil
     }
 
     /// Writes the marked part as a new study.
@@ -443,6 +462,51 @@ final class CanvasView: UIView {
 
     @objc private func undoTap() { undo(redo: false) }
     @objc private func redoTap() { undo(redo: true) }
+
+    /// Zooms about a point in the view, or about its middle.
+    func zoom(by factor: CGFloat, at point: CGPoint? = nil) {
+        let p = point ?? CGPoint(x: bounds.midX, y: bounds.midY)
+        move(from: p, to: p, zoom: factor)
+    }
+
+    private func move(from: CGPoint, to: CGPoint, zoom: CGFloat = 1, turn: CGFloat = 0) {
+        // Moving under a stroke in progress would shift it.
+        guard drawing == nil else { return }
+        let s = contentScaleFactor
+        gs_navigate(
+            engine, Float(from.x * s), Float(from.y * s), Float(to.x * s), Float(to.y * s),
+            Float(zoom), Float(turn))
+        gs_render(engine)
+    }
+
+    #if targetEnvironment(macCatalyst)
+    /// Two fingers on the trackpad or the mouse wheel; with Command held it zooms.
+    @objc private func scrolled(_ gesture: UIPanGestureRecognizer) {
+        let by = gesture.translation(in: self)
+        gesture.setTranslation(.zero, in: self)
+        let at = gesture.location(in: self)
+        if gesture.modifierFlags.contains(.command) {
+            zoom(by: exp(by.y / 200), at: at)
+        } else {
+            move(from: at, to: CGPoint(x: at.x + by.x, y: at.y + by.y))
+        }
+    }
+
+    @objc private func pinched(_ gesture: UIPinchGestureRecognizer) {
+        zoom(by: gesture.scale, at: gesture.location(in: self))
+        gesture.scale = 1
+    }
+
+    @objc private func twisted(_ gesture: UIRotationGestureRecognizer) {
+        let at = gesture.location(in: self)
+        move(from: at, to: at, turn: gesture.rotation)
+        gesture.rotation = 0
+        if gesture.state == .ended || gesture.state == .cancelled {
+            gs_settle(engine)
+            gs_render(engine)
+        }
+    }
+    #endif
 
     // MARK: Touches
 
@@ -666,6 +730,13 @@ final class CanvasView: UIView {
     }
 }
 
+extension CanvasView: UIGestureRecognizerDelegate {
+    /// A trackpad pinch usually twists and slides a little too.
+    func gestureRecognizer(
+        _ a: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith b: UIGestureRecognizer
+    ) -> Bool { true }
+}
+
 struct Canvas: UIViewRepresentable {
     @ObservedObject var model: Model
 
@@ -690,10 +761,11 @@ struct Canvas: UIViewRepresentable {
     }
 
     func updateUIView(_ view: CanvasView, context: Context) {
+        guard let study = model.study else { return }
         view.setFocusing(
             fingersMove: model.fingersMove, radius: model.focusRadius, mode: model.backgroundMode)
         view.update(
-            study: model.study, settings: model.settings, grid: model.grid, brush: model.brush,
+            study: study, settings: model.settings, grid: model.grid, brush: model.brush,
             focus: model.focus, tool: model.tool)
     }
 }

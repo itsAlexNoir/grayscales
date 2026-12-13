@@ -27,10 +27,12 @@ if missing:
     sys.exit(f'iPad text without Spanish: {missing}')
 
 apk = root / 'app/androidApp/app/build/outputs/apk/release/app-release.apk'
+mac = out / 'mac/Build/Products/Release-maccatalyst/Grayscales.app'
 ipad = out / 'ios/Build/Products/Release-iphoneos/Grayscales.app'
 sizes = {
     'Android APK': apk.stat().st_size,
     'iPad app': sum(f.stat().st_size for f in ipad.rglob('*') if f.is_file()),
+    'Mac app': sum(f.stat().st_size for f in mac.rglob('*') if f.is_file()),
 }
 for name, size in sizes.items():
     print(f'{name}: {size / 1e6:.1f} MB')

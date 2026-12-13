@@ -147,6 +147,26 @@ pub extern "system" fn Java_dev_grayscales_app_Engine_thumbnail<'l>(
     int_array(&env, &out)
 }
 
+/// Waits until the study is on disk.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_flush(_: JNIEnv, _: JObject, handle: jlong) {
+    on_screen(handle, |studio, _| studio.flush());
+}
+
+/// The test picture as width, height and then ARGB pixels.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_samplePicture<'l>(
+    env: JNIEnv<'l>,
+    _: JObject<'l>,
+    width: jint,
+    height: jint,
+) -> jintArray {
+    let (w, h) = (width.clamp(1, 2048), height.clamp(1, 2048));
+    let mut out = vec![w, h];
+    out.extend(argb(&gs_studio::test_image(w as u32, h as u32)));
+    int_array(&env, &out)
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_grayscales_app_Engine_destroy(
     _: JNIEnv,

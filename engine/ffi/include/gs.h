@@ -119,6 +119,10 @@ void gs_finish_selection(GsCanvas *canvas, uint32_t how);
 uint32_t gs_selection_state(const GsCanvas *canvas);
 // Fills the closed area at a surface point with the brush's colour.
 void gs_fill(GsCanvas *canvas, float x, float y);
+// Waits until the study is on disk. `canvas` may be null.
+void gs_flush(const GsCanvas *canvas);
+// The test picture, `width`*`height`*4 bytes.
+void gs_sample_picture(uint32_t width, uint32_t height, uint8_t *rgba);
 // Writes the study as a layered Photoshop file.
 bool gs_export_psd(const GsCanvas *canvas, const char *path);
 

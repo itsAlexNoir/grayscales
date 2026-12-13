@@ -184,7 +184,8 @@ pub fn equal_cuts(n: usize) -> Vec<u16> {
 
 /// Exact multi-level Otsu: the cuts that maximise between-class variance,
 /// found by dynamic programming. Returns fewer than `n - 1` cuts when the
-/// image has fewer than `n` distinct values.
+/// image has fewer than `n` distinct values. A picture of one value has nothing
+/// to fit, so it gets equal cuts: white paper stays in the lightest group.
 pub fn otsu_cuts(hist: &[u32; 256], n: usize) -> Vec<u16> {
     let mut count = [0f64; 257];
     let mut sum = [0f64; 257];
@@ -193,6 +194,9 @@ pub fn otsu_cuts(hist: &[u32; 256], n: usize) -> Vec<u16> {
         sum[i + 1] = sum[i] + hist[i] as f64 * i as f64;
     }
     let distinct = hist.iter().filter(|&&c| c > 0).count();
+    if distinct < 2 {
+        return equal_cuts(n);
+    }
     let n = n.min(distinct);
     if n < 2 {
         return Vec::new();
@@ -300,6 +304,17 @@ mod tests {
         assert_eq!((groups[0], groups[50], groups[100]), (0, 1, 2));
         // Only three values exist, so asking for five gives two cuts.
         assert_eq!(otsu_cuts(&histogram(&g), 5).len(), 2);
+    }
+
+    #[test]
+    fn a_flat_picture_keeps_its_own_lightness() {
+        for (value, expected) in [(255, 2), (128, 1), (0, 0)] {
+            let g = gray(4, vec![value; 16]);
+            let cuts = otsu_cuts(&histogram(&g), 3);
+            assert_eq!(cuts.len(), 2);
+            assert_eq!(group(&g, &cuts)[0], expected);
+        }
+        assert!(otsu_cuts(&histogram(&gray(1, vec![255])), 1).is_empty());
     }
 
     #[test]

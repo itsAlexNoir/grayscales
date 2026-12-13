@@ -126,7 +126,7 @@ fun restoreBackup(context: Context, model: Model, from: Uri) {
     val text = when (count) {
         -1 -> tr(R.string.s_that_file_is_not_a_whole_backup)
         0 -> tr(R.string.s_everything_in_it_is_here_already)
-        else -> tr(R.string.s_studies_restored_1_d, count)
+        else -> tr(R.string.s_projects_restored_1_d, count)
     }
     Toast.makeText(context, text, Toast.LENGTH_LONG).show()
 }

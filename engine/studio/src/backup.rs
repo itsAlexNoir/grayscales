@@ -25,8 +25,8 @@ fn files(folder: &Path, prefix: &str, out: &mut Vec<String>) -> io::Result<()> {
         let Some(name) = entry.file_name().to_str().map(String::from) else {
             continue;
         };
-        // Half-written files are left behind.
-        if name.ends_with(".part") {
+        // Half-written files are left behind, and small pictures are made again.
+        if name.ends_with(".part") || name.starts_with("thumb") {
             continue;
         }
         let kind = entry.file_type()?;

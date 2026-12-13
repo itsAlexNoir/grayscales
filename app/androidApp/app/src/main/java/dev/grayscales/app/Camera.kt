@@ -184,7 +184,7 @@ fun LiveValues(model: Model, close: () -> Unit) {
                                 model.start(it.first, it.second, it.third)
                                 close()
                             }
-                        }, enabled = shown != null) { Text(tr(R.string.s_study_this_picture)) }
+                        }, enabled = shown != null) { Text(tr(R.string.s_start_a_project)) }
                     }
                 }
             }

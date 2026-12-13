@@ -14,6 +14,11 @@ object Engine {
 
     /** Width, height, then ARGB pixels. Any thread may call this. */
     external fun thumbnail(folder: String, maxSide: Int): IntArray?
+    /** Waits until the study is on disk. */
+    external fun flush(handle: Long)
+
+    /** A test picture as width, height and ARGB pixels. */
+    external fun samplePicture(width: Int, height: Int): IntArray?
     external fun attach(handle: Long, surface: Surface, width: Int, height: Int): Boolean
     external fun detach(handle: Long)
     /** See engine/android for the order of the values. */

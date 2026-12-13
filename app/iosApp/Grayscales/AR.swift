@@ -1,3 +1,5 @@
+// A Mac has no world tracking.
+#if !targetEnvironment(macCatalyst)
 import ARKit
 import Combine
 import RealityKit
@@ -189,3 +191,4 @@ struct AnchoredTrace: View {
         .onDisappear { anchoring.stop() }
     }
 }
+#endif

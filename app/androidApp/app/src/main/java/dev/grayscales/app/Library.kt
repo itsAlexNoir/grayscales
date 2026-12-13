@@ -50,8 +50,11 @@ class Library(context: Context) {
         folder(id).deleteRecursively()
     }
 
-    fun thumbnail(id: String): Bitmap? {
-        val data = Engine.thumbnail(folder(id).path, 480) ?: return null
+    /** When the project was last opened, or 0. */
+    fun opened(id: String): Long = folder(id).resolve("opened").lastModified()
+
+    fun thumbnail(id: String, side: Int): Bitmap? {
+        val data = Engine.thumbnail(folder(id).path, side) ?: return null
         val width = data[0]
         return Bitmap.createBitmap(data, 2, width, width, data[1], Bitmap.Config.ARGB_8888)
     }

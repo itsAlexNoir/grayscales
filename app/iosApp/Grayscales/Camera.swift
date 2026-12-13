@@ -41,9 +41,18 @@ final class Camera: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBu
         queue.async { [session] in session.stopRunning() }
     }
 
+    private static var device: AVCaptureDevice? {
+        #if targetEnvironment(macCatalyst)
+        // The built-in camera, or whichever one is plugged in.
+        AVCaptureDevice.default(for: .video)
+        #else
+        AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+        #endif
+    }
+
     private func configure(_ filtering: Bool) {
         guard
-            let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+            let device = Self.device,
             let input = try? AVCaptureDeviceInput(device: device)
         else {
             DispatchQueue.main.async { self.denied = true }
@@ -51,7 +60,7 @@ final class Camera: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBu
         }
         self.device = device
         session.beginConfiguration()
-        session.sessionPreset = .hd1280x720
+        if session.canSetSessionPreset(.hd1280x720) { session.sessionPreset = .hd1280x720 }
         if session.inputs.isEmpty, session.canAddInput(input) { session.addInput(input) }
         if filtering, session.canAddOutput(output) {
             output.videoSettings = [
@@ -67,6 +76,7 @@ final class Camera: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBu
 
     /// Keeps frames upright however the iPad is held.
     private func upright(_ connection: AVCaptureConnection) {
+        #if !targetEnvironment(macCatalyst)
         guard let device else { return }
         if rotation == nil {
             rotation = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
@@ -75,6 +85,7 @@ final class Camera: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBu
         if connection.videoRotationAngle != angle, connection.isVideoRotationAngleSupported(angle) {
             connection.videoRotationAngle = angle
         }
+        #endif
     }
 
     func captureOutput(
@@ -137,7 +148,7 @@ struct LiveValues: View {
                 HStack {
                     Button("Close") { dismiss() }
                     Spacer()
-                    Button("Study this picture") {
+                    Button("Start a project") {
                         guard let frame = camera.latest,
                             let image = Library.image(
                                 frame.rgba, width: frame.width, height: frame.height),
@@ -185,6 +196,7 @@ private struct Preview: UIViewRepresentable {
 
         override func layoutSubviews() {
             super.layoutSubviews()
+            #if !targetEnvironment(macCatalyst)
             guard let connection = preview?.connection,
                 let orientation = window?.windowScene?.effectiveGeometry.interfaceOrientation
             else { return }
@@ -198,6 +210,7 @@ private struct Preview: UIViewRepresentable {
             if connection.isVideoRotationAngleSupported(angle) {
                 connection.videoRotationAngle = angle
             }
+            #endif
         }
     }
 
@@ -247,9 +260,11 @@ struct TraceView: View {
                     Spacer()
                     Toggle("Lock", isOn: $locked).toggleStyle(.button)
                     Spacer()
+                    #if !targetEnvironment(macCatalyst)
                     if Anchoring.isSupported {
                         Button("Anchor to the table (AR)") { anchoring = true }
                     }
+                    #endif
                 }
             }
             .padding()
@@ -262,11 +277,13 @@ struct TraceView: View {
             camera.start(filtering: false)
         }
         .onDisappear { camera.stop() }
+        #if !targetEnvironment(macCatalyst)
         // ARKit needs the camera to itself.
         .fullScreenCover(isPresented: $anchoring, onDismiss: { camera.start(filtering: false) }) {
             AnchoredTrace(picture: picture)
         }
         .onChange(of: anchoring) { _, on in if on { camera.stop() } }
+        #endif
     }
 
     private var adjust: some Gesture {

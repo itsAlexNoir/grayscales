@@ -79,7 +79,6 @@ private fun App(model: Model) {
     var showingGrid by remember { mutableStateOf(false) }
     var showingValues by remember { mutableStateOf(false) }
     var showingAdjust by remember { mutableStateOf(false) }
-    var showingGallery by remember { mutableStateOf(false) }
     var showingBrush by remember { mutableStateOf(false) }
     var showingLayers by remember { mutableStateOf(false) }
     var showingColour by remember { mutableStateOf(false) }
@@ -126,12 +125,17 @@ private fun App(model: Model) {
         TraceScreen(it) { tracing = null }
         return
     }
+    if (model.atHome) {
+        Home(model, sources)
+        return
+    }
+    BackHandler(!model.fullScreen && model.tool == Tool.DRAW) { model.goHome() }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         if (!model.fullScreen) {
             Bar {
-                Choices(tr(R.string.s_new), sources + (tr(R.string.s_blank_page) to { model.blank() }))
-                TextButton({ showingGallery = true }) { Text(tr(R.string.s_gallery)) }
+                TextButton({ model.goHome() }) { Text(tr(R.string.s_projects)) }
+                Choices(tr(R.string.s_new_project), sources + (tr(R.string.s_blank_page) to { model.blank() }))
                 TextButton({ showingProject = true }) { Text(tr(R.string.s_project)) }
                 listOf(tr(R.string.s_colour), tr(R.string.s_gray), tr(R.string.s_values), tr(R.string.s_groups)).forEachIndexed { i, name ->
                     Chip(name, model.view == i) { model.view = i }
@@ -268,12 +272,13 @@ private fun App(model: Model) {
     if (showingGrid) GridSheet(model) { showingGrid = false }
     if (showingValues) ValuesSheet(model, canvas) { showingValues = false }
     if (showingAdjust) AdjustSheet(model) { showingAdjust = false }
-    if (showingGallery) Gallery(model) { showingGallery = false }
     if (showingBrush) BrushSheet(model) { showingBrush = false }
     if (showingLayers) LayersSheet(model, canvas) { showingLayers = false }
     if (showingColour) ColourSheet(model) { showingColour = false }
     if (showingBackground) BackgroundSheet(model) { showingBackground = false }
-    if (showingProject) ProjectSheet(model) { showingProject = false }
+    if (showingProject) {
+        ProjectSheet(model, model.study, model.project, model::edit) { showingProject = false }
+    }
     if (showingSources) {
         Sheet(tr(R.string.s_replace_reference_2), { showingSources = false }) {
             sources.forEach { (name, open) ->

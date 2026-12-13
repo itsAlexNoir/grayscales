@@ -34,30 +34,31 @@ struct Project: Codable, Equatable {
 
 /// Title, notes, state, time spent and photos of the work in progress.
 struct ProjectView: View {
-    @ObservedObject var model: Model
+    let id: String
+    @Binding var project: Project
     @Environment(\.dismiss) private var dismiss
     @State private var photos: [URL] = []
     @State private var picked: PhotosPickerItem?
 
     private var time: String {
-        let minutes = Int(model.project.seconds) / 60
+        let minutes = Int(project.seconds) / 60
         return "\(minutes / 60) h \(minutes % 60) min"
     }
 
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Title", text: $model.project.title)
-                TextField("Collection", text: $model.project.collection)
-                TextField("Description", text: $model.project.description, axis: .vertical)
+                TextField("Title", text: $project.title)
+                TextField("Collection", text: $project.collection)
+                TextField("Description", text: $project.description, axis: .vertical)
                     .lineLimit(2...6)
-                Picker("Status", selection: $model.project.status) {
+                Picker("Status", selection: $project.status) {
                     ForEach(Project.statuses.indices, id: \.self) { Text(Project.statuses[$0]) }
                 }
                 Stepper("Time worked: \(time)") {
-                    model.project.seconds += 1800
+                    project.seconds += 1800
                 } onDecrement: {
-                    model.project.seconds = max(0, model.project.seconds - 1800)
+                    project.seconds = max(0, project.seconds - 1800)
                 }
                 Section("Progress photos") {
                     PhotosPicker("Add a photo", selection: $picked, matching: .images)
@@ -66,7 +67,7 @@ struct ProjectView: View {
                             ForEach(photos, id: \.self) { url in
                                 TimelinePhoto(url: url) {
                                     try? FileManager.default.removeItem(at: url)
-                                    photos = Library.timeline(model.study.id)
+                                    photos = Library.timeline(id)
                                 }
                             }
                         }
@@ -76,13 +77,13 @@ struct ProjectView: View {
             .navigationTitle("Project")
             .toolbar { Button("Done") { dismiss() } }
         }
-        .onAppear { photos = Library.timeline(model.study.id) }
+        .onAppear { photos = Library.timeline(id) }
         .onChange(of: picked) { _, item in
             Task {
                 guard let data = try? await item?.loadTransferable(type: Data.self) else { return }
                 await MainActor.run {
-                    Library.addToTimeline(data, for: model.study.id)
-                    photos = Library.timeline(model.study.id)
+                    Library.addToTimeline(data, for: id)
+                    photos = Library.timeline(id)
                     picked = nil
                 }
             }

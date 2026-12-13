@@ -4,6 +4,7 @@
 mod backup;
 mod store;
 mod study;
+mod thumb;
 mod tools;
 
 pub use backup::{backup, restore};
@@ -302,6 +303,11 @@ fn rotate([x, y]: [f32; 2], angle: f32) -> [f32; 2] {
 /// A small picture of the study kept in `folder`, paint included, as RGBA
 /// pixels with their width and height. Neither side exceeds `max_side`.
 pub fn thumbnail(folder: &Path, max_side: u32) -> Option<(Vec<u8>, u32, u32)> {
+    // Before reading, so that a change made meanwhile is noticed next time.
+    let stamp = thumb::stamp(folder);
+    if let Some(kept) = thumb::read(folder, max_side, stamp) {
+        return Some(kept);
+    }
     let saved = Store::read(folder)?;
     let (w, h) = (saved.width as usize, saved.height as usize);
     let mut full = saved.photo;
@@ -324,6 +330,7 @@ pub fn thumbnail(folder: &Path, max_side: u32) -> Option<(Vec<u8>, u32, u32)> {
     }
     let n = w.max(h).div_ceil(max_side.max(1) as usize).max(1);
     let (small, (sw, sh)) = average(&full, w, h, n);
+    thumb::write(folder, max_side, stamp, &small, sw as u32, sh as u32);
     Some((small, sw as u32, sh as u32))
 }
 
@@ -1762,6 +1769,29 @@ mod tests {
         assert_eq!(old.layer_list(), [(0, Props::default())]);
         assert_eq!(old.doc.layers()[0].pixel(3, 4), [10, 0, 0, 255]);
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_thumbnail_is_kept_until_the_study_changes() {
+        let folder = std::env::temp_dir().join(format!("gs-thumb-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let photo = vec![200; 64 * 48 * 4];
+        drop(Studio::open(Some(&folder), Some(photo), 64, 48));
+        let first = thumbnail(&folder, 32).unwrap();
+        assert_eq!((first.1, first.2), (32, 24));
+        assert!(folder.join("thumb32").is_file());
+        assert_eq!(thumbnail(&folder, 32).unwrap(), first);
+        // A damaged copy is made again.
+        std::fs::write(folder.join("thumb32"), b"GST1rubbish").unwrap();
+        assert_eq!(thumbnail(&folder, 32).unwrap(), first);
+        // New paint on disk is noticed.
+        std::fs::write(
+            folder.join("paint/0_0"),
+            lz4_flex::block::compress(&vec![255; gs_core::TILE_BYTES]),
+        )
+        .unwrap();
+        assert_ne!(thumbnail(&folder, 32).unwrap().0, first.0);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

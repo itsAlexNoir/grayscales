@@ -162,6 +162,30 @@ mod apple {
         }
     }
 
+    /// Waits until the study is on disk.
+    ///
+    /// # Safety
+    /// `canvas` must be null or live.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_flush(canvas: *const GsCanvas) {
+        if let Some(c) = unsafe { canvas.as_ref() } {
+            c.studio.flush();
+        }
+    }
+
+    /// The test picture, to show what the app does before there is a study.
+    ///
+    /// # Safety
+    /// `rgba` must hold `width * height * 4` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_sample_picture(width: u32, height: u32, rgba: *mut u8) {
+        if rgba.is_null() || width == 0 || height == 0 {
+            return;
+        }
+        let picture = gs_studio::test_image(width, height);
+        unsafe { std::ptr::copy_nonoverlapping(picture.as_ptr(), rgba, picture.len()) };
+    }
+
     /// Writes every study under `studies` into `file`. Returns how many, or -1.
     /// Pass the open canvas, or null, so that its latest paint is included.
     ///
