@@ -947,6 +947,112 @@ mod apple {
         unsafe { std::ptr::copy_nonoverlapping(shown.as_ptr(), out, len) };
     }
 
+    /// The size of each picture `gs_check` writes.
+    ///
+    /// # Safety
+    /// `canvas` must be null or live, and `width` and `height` writable.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_check_size(
+        canvas: *const GsCanvas,
+        width: *mut u32,
+        height: *mut u32,
+    ) {
+        if let Some(c) = unsafe { canvas.as_ref() } {
+            let (w, h) = c.studio.check_size();
+            unsafe {
+                *width = w as u32;
+                *height = h as u32;
+            }
+        }
+    }
+
+    /// Compares a photo of the painting with the reference. Writes four RGBA
+    /// pictures one after another: the photo straightened, the reference in
+    /// values, the painting in values, and where they differ. `shares` receives
+    /// how much of the picture is too light and too dark, 0 to 1.
+    ///
+    /// # Safety
+    /// `canvas` must be live, `work` hold `width * height` RGBA pixels,
+    /// `corners` hold eight floats (x and y from top left, clockwise), `out`
+    /// four pictures of the size `gs_check_size` gives, and `shares` two floats.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_check(
+        canvas: *const GsCanvas,
+        work: *const u8,
+        width: u32,
+        height: u32,
+        corners: *const f32,
+        out: *mut u8,
+        shares: *mut f32,
+    ) -> bool {
+        let Some(c) = (unsafe { canvas.as_ref() }) else {
+            return false;
+        };
+        if work.is_null()
+            || corners.is_null()
+            || out.is_null()
+            || shares.is_null()
+            || width == 0
+            || height == 0
+        {
+            return false;
+        }
+        let (width, height) = (width as usize, height as usize);
+        let work = unsafe { std::slice::from_raw_parts(work, width * height * 4) };
+        let corners = unsafe { std::slice::from_raw_parts(corners, 8) };
+        let corners = std::array::from_fn(|i| [corners[i * 2], corners[i * 2 + 1]]);
+        let checked = c.studio.check(work, width, height, corners);
+        let pictures = [
+            &checked.straightened,
+            &checked.comparison.reference,
+            &checked.comparison.work,
+            &checked.comparison.difference,
+        ];
+        let len = checked.width * checked.height * 4;
+        for (i, picture) in pictures.iter().enumerate() {
+            unsafe { std::ptr::copy_nonoverlapping(picture.as_ptr(), out.add(i * len), len) };
+        }
+        unsafe {
+            *shares = checked.comparison.too_light;
+            *shares.add(1) = checked.comparison.too_dark;
+        }
+        true
+    }
+
+    /// Writes step `step` of the painting plan: two RGBA pictures of the size
+    /// `gs_check_size` gives, the sheet with what to paint now and the sheet
+    /// after it, and in `tone` the gray it lays down. Returns the number of values
+    /// in the plan, or 0 past the end.
+    ///
+    /// # Safety
+    /// `canvas` must be null or live, `out` hold two such pictures and `tone`
+    /// be writable.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn gs_plan_step(
+        canvas: *const GsCanvas,
+        step: u32,
+        dark_first: bool,
+        out: *mut u8,
+        tone: *mut u8,
+    ) -> u32 {
+        let Some(c) = (unsafe { canvas.as_ref() }) else {
+            return 0;
+        };
+        if out.is_null() || tone.is_null() {
+            return 0;
+        }
+        let Some((values, plan)) = c.studio.plan_step(step as usize, dark_first) else {
+            return 0;
+        };
+        let len = plan.now.len();
+        unsafe {
+            std::ptr::copy_nonoverlapping(plan.now.as_ptr(), out, len);
+            std::ptr::copy_nonoverlapping(plan.after.as_ptr(), out.add(len), len);
+            *tone = plan.tone;
+        }
+        values as u32
+    }
+
     /// # Safety
     /// `canvas` must be null or live, and `width` and `height` writable.
     #[unsafe(no_mangle)]

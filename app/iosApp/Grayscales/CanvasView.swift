@@ -277,6 +277,54 @@ final class CanvasView: UIView {
         return Library.image(rgba, width: Int(w), height: Int(h))
     }
 
+    /// Compares a photo of the painting with the reference. `corners` are the
+    /// paper's in the photo, in pixels, clockwise from top left.
+    func check(_ photo: Photo, corners: [CGPoint]) -> Checked? {
+        var w: UInt32 = 0
+        var h: UInt32 = 0
+        gs_check_size(engine, &w, &h)
+        let length = Int(w) * Int(h) * 4
+        guard length > 0, corners.count == 4 else { return nil }
+        let points = corners.flatMap { [Float($0.x), Float($0.y)] }
+        var pictures = [UInt8](repeating: 0, count: length * 4)
+        var shares = [Float](repeating: 0, count: 2)
+        guard
+            gs_check(
+                engine, photo.rgba, UInt32(photo.width), UInt32(photo.height), points, &pictures,
+                &shares)
+        else { return nil }
+        let images = (0..<4).compactMap { i in
+            Library.image(
+                Array(pictures[i * length..<(i + 1) * length]), width: Int(w), height: Int(h))
+        }
+        guard images.count == 4 else { return nil }
+        return Checked(
+            straightened: images[0], reference: images[1], work: images[2], difference: images[3],
+            tooLight: Double(shares[0]), tooDark: Double(shares[1]))
+    }
+
+    /// Takes new settings while the canvas is covered by another screen.
+    func use(_ new: GsSettings) {
+        settings = new
+        if engine != nil { gs_settings(engine, new) }
+    }
+
+    /// A step of the painting plan, or none past the last one.
+    func planStep(_ step: Int, darkFirst: Bool) -> PlanStep? {
+        var w: UInt32 = 0
+        var h: UInt32 = 0
+        gs_check_size(engine, &w, &h)
+        let length = Int(w) * Int(h) * 4
+        guard length > 0 else { return nil }
+        var pictures = [UInt8](repeating: 0, count: length * 2)
+        var tone: UInt8 = 0
+        guard gs_plan_step(engine, UInt32(step), darkFirst, &pictures, &tone) > 0,
+            let now = Library.image(Array(pictures[..<length]), width: Int(w), height: Int(h)),
+            let after = Library.image(Array(pictures[length...]), width: Int(w), height: Int(h))
+        else { return nil }
+        return PlanStep(now: now, after: after, tone: Double(tone) / 255)
+    }
+
     /// The reference and each layer as a Photoshop file.
     func exportPSD() -> URL? {
         let url = FileManager.default.temporaryDirectory.appending(path: "study.psd")

@@ -28,18 +28,18 @@ import java.io.IOException
 
 /** Where a new study's picture can come from. */
 @Composable
-fun rememberSources(model: Model): List<Pair<String, () -> Unit>> {
+fun rememberSources(use: (Uri) -> Unit): List<Pair<String, () -> Unit>> {
     val context = LocalContext.current
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
-        if (it != null) model.load(it)
+        if (it != null) use(it)
     }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-        if (it != null) model.load(it)
+        if (it != null) use(it)
     }
     // Kept across the activity being recreated while the camera is open.
     var taken by rememberSaveable { mutableStateOf<String?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { done ->
-        if (done) taken?.let { model.load(Uri.parse(it)) }
+        if (done) taken?.let { use(Uri.parse(it)) }
     }
     val take = {
         val uri = shareable(context, "camera.jpg").second
@@ -93,6 +93,12 @@ fun shareImage(context: Context, model: Model, jpeg: Boolean = false) {
     val format = if (jpeg) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG
     file.outputStream().use { image.compress(format, 92, it) }
     send(context, uri, if (jpeg) "image/jpeg" else "image/png")
+}
+
+fun sharePicture(context: Context, picture: Bitmap, name: String) {
+    val (file, uri) = shareable(context, name)
+    file.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    send(context, uri, "image/png")
 }
 
 /** The reference and each layer, for Photoshop, Krita, Procreate and the like. */

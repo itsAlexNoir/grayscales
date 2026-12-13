@@ -146,7 +146,82 @@ pub fn filter_frame(
     grays(rgba, width, height, groups.clamp(2, 12), sigma, measure)
 }
 
+/// A painting checked against the reference; every picture is `width` x `height`.
+pub struct Checked {
+    pub width: usize,
+    pub height: usize,
+    /// The photo of the painting, straightened. RGBA.
+    pub straightened: Vec<u8>,
+    pub comparison: analysis::Comparison,
+}
+
 impl Studio {
+    /// The size of the pictures `check` returns.
+    pub fn check_size(&self) -> (usize, usize) {
+        let (w, h) = (self.width as usize, self.height as usize);
+        let block = w.max(h).div_ceil(SHAPE_SIDE).max(1);
+        (w.div_ceil(block), h.div_ceil(block))
+    }
+
+    /// Compares a photo of the painting with the reference, in the values now
+    /// chosen. `corners` are those of the sheet in the photo, in its pixels:
+    /// top left, top right, bottom right, bottom left.
+    pub fn check(
+        &self,
+        work: &[u8],
+        width: usize,
+        height: usize,
+        corners: [[f32; 2]; 4],
+    ) -> Checked {
+        let (reference, (w, h), block) = self.shape_copy();
+        let straightened = analysis::straighten(work, width, height, corners, w, h);
+        let (sigma, measure) = (self.value_sigma(block), self.settings.measure);
+        let cuts = self.borders(&reference, w, h, sigma);
+        let comparison = analysis::compare(&reference, &straightened, w, h, &cuts, sigma, measure);
+        Checked {
+            width: w,
+            height: h,
+            straightened,
+            comparison,
+        }
+    }
+
+    /// How much to blur before reading values off a copy `block` times smaller.
+    /// Paper grain and brush hairs are not values.
+    fn value_sigma(&self, block: usize) -> f32 {
+        (self.settings.sigma / block as f32).max(1.5)
+    }
+
+    /// The borders between values: those of the value view, moved by hand or
+    /// not.
+    fn borders(&self, reference: &[u8], w: usize, h: usize, sigma: f32) -> Vec<u16> {
+        let s = self.settings;
+        let by_colour = s.view == gs_render::View::Values && s.by_colour;
+        if !self.cuts().is_empty() && !by_colour {
+            return self.cuts().to_vec();
+        }
+        let gray = analysis::to_gray(reference, w, h, s.measure);
+        let gray = analysis::blur(&gray, sigma);
+        analysis::otsu_cuts(&analysis::histogram(&gray), s.groups.clamp(2, 12))
+    }
+
+    /// Step `step` of painting the reference, with the number of values in the
+    /// plan. The pictures are of the size `check_size` gives.
+    pub fn plan_step(&self, step: usize, dark_first: bool) -> Option<(usize, analysis::Step)> {
+        let (reference, (w, h), block) = self.shape_copy();
+        let sigma = self.value_sigma(block);
+        let cuts = self.borders(&reference, w, h, sigma);
+        let gray = analysis::to_gray(&reference, w, h, self.settings.measure);
+        // The shapes of the value view; soft ones keep the floor against grain.
+        let shapes = match self.settings.edges {
+            Edges::Soft => analysis::blur(&gray, sigma),
+            _ => self.shaped(gray, block),
+        };
+        let groups = analysis::group(&shapes, &cuts);
+        let values = cuts.len() + 1;
+        analysis::step(&groups, w, values, step, dark_first).map(|s| (values, s))
+    }
+
     /// The size of the copy that shapes are worked out on, and how many canvas
     /// pixels each of its pixels covers.
     fn shape_copy(&self) -> (Vec<u8>, (usize, usize), usize) {
@@ -206,9 +281,16 @@ impl Studio {
             return;
         }
         let gray = analysis::to_gray(&small, w, h, s.measure);
+        self.values = self.shaped(gray, block);
+    }
+
+    /// The character of the shapes chosen, given to a copy `block` times
+    /// smaller than the canvas.
+    fn shaped(&self, gray: Gray, block: usize) -> Gray {
+        let s = self.settings;
         let size = s.sigma * 8.0 / block as f32;
         let area = (size * size) as usize;
-        self.values = match s.edges {
+        match s.edges {
             Edges::Soft => analysis::blur(&gray, s.sigma / block as f32),
             Edges::Hard => analysis::area_filter(&gray, area),
             Edges::Curved => analysis::blur(
@@ -216,7 +298,7 @@ impl Studio {
                 s.sigma * 1.5 / block as f32,
             ),
             Edges::Blocky => analysis::blocks(&gray, (size / 2.0).round().max(2.0) as usize),
-        };
+        }
     }
 
     /// Recomputes the photo from the untouched one and the chosen background.
@@ -379,5 +461,40 @@ mod tests {
         let out = filter_frame(&frame, 64, 48, 2, 0.0, Measure::Luma);
         assert_eq!(out[0], 0);
         assert_eq!(out[40 * 4], 255);
+    }
+
+    #[test]
+    fn a_photo_of_the_reference_itself_checks_out() {
+        let photo = crate::test_image(400, 300);
+        let studio = Studio::open(None, Some(photo.clone()), 400, 300);
+        let corners = [[0.0, 0.0], [400.0, 0.0], [400.0, 300.0], [0.0, 300.0]];
+        let checked = studio.check(&photo, 400, 300, corners);
+        assert_eq!((checked.width, checked.height), studio.check_size());
+        assert!(checked.comparison.too_light < 0.01);
+        assert!(checked.comparison.too_dark < 0.01);
+        // A blank sheet is wrong wherever the reference is not white.
+        let blank = vec![255; 400 * 300 * 4];
+        assert!(studio.check(&blank, 400, 300, corners).comparison.too_light > 0.2);
+    }
+
+    #[test]
+    fn a_plan_has_a_step_for_each_value_to_be_painted() {
+        let studio = Studio::open(None, Some(crate::test_image(400, 300)), 400, 300);
+        let (values, _) = studio.plan_step(0, false).unwrap();
+        assert!(studio.plan_step(values - 2, false).is_some());
+        assert!(studio.plan_step(values - 1, false).is_none());
+        assert!(studio.plan_step(values - 1, true).is_some());
+    }
+
+    #[test]
+    fn a_plan_has_the_edges_chosen() {
+        let mut studio = Studio::open(None, Some(crate::test_image(400, 300)), 400, 300);
+        let soft = studio.plan_step(0, false).unwrap().1.after;
+        let mut settings = studio.settings();
+        settings.edges = Edges::Blocky;
+        settings.sigma = 8.0;
+        studio.set_settings(settings);
+        studio.analyse_without_screen();
+        assert_ne!(studio.plan_step(0, false).unwrap().1.after, soft);
     }
 }

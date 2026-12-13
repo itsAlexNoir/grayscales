@@ -9,7 +9,7 @@ final class Model: ObservableObject {
     enum Tool { case draw, select, fill, focus, eyedropper, crop }
 
     /// Asked for from the menu bar, done by the editor.
-    enum Command { case png }
+    enum Command { case png, plan, check }
     @Published var asked: Command?
 
     /// Where a picture or a backup is being fetched from.
@@ -51,9 +51,14 @@ final class Model: ObservableObject {
     }
 
     @Published var view: UInt32 = 2
-    @Published var groups = 3 { didSet { selected = -1 } }
+    @Published var groups = 3 {
+        didSet {
+            selected = -1
+            record()
+        }
+    }
     @Published var fitted = true
-    @Published var sigma = 3.0
+    @Published var sigma = 3.0 { didSet { record() } }
     @Published var lightness = true
     @Published var outline: UInt32 = 0
     @Published var outlineWidth = 2.0
@@ -119,7 +124,7 @@ final class Model: ObservableObject {
     @Published var activeLayer: UInt32 = 0
     @Published var fadeReference = 0.0
     /// 0 soft, 1 hard, 2 curved, 3 blocky.
-    @Published var edges: UInt32 = 0
+    @Published var edges: UInt32 = 0 { didSet { record() } }
     /// 1 removes what is around the subject, 2 blurs it.
     @Published var backgroundMode: UInt32 = 2
     @Published var focusRadius = 220.0
@@ -135,7 +140,28 @@ final class Model: ObservableObject {
     @Published var project = Project() {
         didSet {
             if !switching, let study, project != oldValue { Library.save(project, for: study.id) }
+            apply()
         }
+    }
+    /// Set while the project's own values are being put on the controls.
+    private var applying = false
+
+    /// A project with a medium brings its own values with it.
+    private func apply() {
+        guard project.medium > 0, project.groups > 0 else { return }
+        applying = true
+        defer { applying = false }
+        if groups != project.groups { groups = project.groups }
+        if sigma != project.simplify { sigma = project.simplify }
+        if edges != UInt32(project.edges) { edges = UInt32(project.edges) }
+    }
+
+    /// Keeps a change to those values with the project that has them.
+    private func record() {
+        guard !applying, !switching, study != nil, project.medium > 0 else { return }
+        var next = project
+        (next.groups, next.simplify, next.edges) = (groups, sigma, Int(edges))
+        if next != project { project = next }
     }
     /// Set while another study's details are being read.
     private var switching = false

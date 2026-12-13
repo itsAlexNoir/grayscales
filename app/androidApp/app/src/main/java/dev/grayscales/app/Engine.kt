@@ -97,6 +97,19 @@ object Engine {
     /** Both return how many studies, or -1. */
     external fun backup(handle: Long, studies: String, file: String): Int
     external fun restore(file: String, studies: String): Int
+    /**
+     * A step of the painting plan, or null past the last one: width, height, the
+     * number of values, the gray the step lays down, then two ARGB pictures: what
+     * to paint now and the sheet after it.
+     */
+    external fun planStep(handle: Long, step: Int, darkFirst: Boolean): IntArray?
+
+    /**
+     * Compares RGBA pixels of a painting with the reference. Width, height,
+     * thousandths too light and too dark, then four ARGB pictures: straightened,
+     * reference values, painting values and differences.
+     */
+    external fun check(handle: Long, work: ByteArray, width: Int, height: Int, corners: FloatArray): IntArray?
     external fun studySheet(handle: Long): IntArray?
 
     /** A camera frame in values. Any thread may call this. */

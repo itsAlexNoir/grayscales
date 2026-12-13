@@ -11,7 +11,7 @@ pub use backup::{backup, restore};
 pub use gs_brush::{Brush, Kind, Pattern, Sample};
 pub use gs_core::{Blend, MAX_LAYERS, Move, Props};
 pub use gs_render::{Adjust, Outline, View};
-pub use study::{Background, filter_frame};
+pub use study::{Background, Checked, filter_frame};
 pub use tools::Finish;
 
 use gs_analysis::{self as analysis, Measure};
@@ -855,6 +855,12 @@ impl Studio {
         }
     }
 
+    /// Brings the thresholds up to date while there is no renderer, for what
+    /// is worked out from them off screen.
+    pub fn analyse_without_screen(&mut self) {
+        self.analyse_values();
+    }
+
     /// The CPU half of `analyse`: thresholds and histogram.
     fn analyse_values(&mut self) {
         let s = self.settings;
@@ -900,6 +906,10 @@ impl Studio {
         let stale = analysed(new) != analysed(self.settings);
         self.settings = new;
         stale
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.settings
     }
 
     pub fn cuts(&self) -> &[u16] {

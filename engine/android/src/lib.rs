@@ -282,10 +282,12 @@ pub extern "system" fn Java_dev_grayscales_app_Engine_settings<'l>(
         return;
     };
     // Without a screen, attaching one analyses anyway.
-    if c.studio.set_settings(new)
-        && let Some(screen) = &mut c.screen
-    {
-        c.studio.analyse(&mut screen.renderer);
+    if c.studio.set_settings(new) {
+        match &mut c.screen {
+            Some(screen) => c.studio.analyse(&mut screen.renderer),
+            // The step plan reads the values while the canvas is covered.
+            None => c.studio.analyse_without_screen(),
+        }
     }
 }
 
@@ -916,6 +918,79 @@ pub extern "system" fn Java_dev_grayscales_app_Engine_photo(
         out = Some(all);
     });
     out.map_or(std::ptr::null_mut(), |v| int_array(&env, &v))
+}
+
+/// Compares a photo of the painting with the reference; see `gs_check`.
+/// Returns width, height, the shares too light and too dark in thousandths,
+/// then four ARGB pictures.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_check<'l>(
+    env: JNIEnv<'l>,
+    _: JObject<'l>,
+    handle: jlong,
+    work: JByteArray<'l>,
+    width: jint,
+    height: jint,
+    corners: JFloatArray<'l>,
+) -> jintArray {
+    let (w, h) = (width.max(0) as usize, height.max(0) as usize);
+    let mut points = [0.0; 8];
+    let (Ok(work), Ok(())) = (
+        env.convert_byte_array(&work),
+        env.get_float_array_region(&corners, 0, &mut points),
+    ) else {
+        return std::ptr::null_mut();
+    };
+    if w == 0 || h == 0 || work.len() != w * h * 4 {
+        return std::ptr::null_mut();
+    }
+    let corners = std::array::from_fn(|i| [points[i * 2], points[i * 2 + 1]]);
+    // Not `on_screen`: the check covers the canvas, so there is no surface.
+    // SAFETY: Kotlin passes only live handles, or 0.
+    let Some(canvas) = (unsafe { canvas(handle) }) else {
+        return std::ptr::null_mut();
+    };
+    let checked = canvas.studio.check(&work, w, h, corners);
+    let c = &checked.comparison;
+    let mut all = vec![
+        checked.width as jint,
+        checked.height as jint,
+        (c.too_light * 1000.0).round() as jint,
+        (c.too_dark * 1000.0).round() as jint,
+    ];
+    for picture in [&checked.straightened, &c.reference, &c.work, &c.difference] {
+        all.extend(argb(picture));
+    }
+    int_array(&env, &all)
+}
+
+/// Step `step` of the painting plan; see `gs_plan_step`. Returns width, height,
+/// the number of values, the gray the step lays down and two ARGB pictures, or
+/// null past the end.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_grayscales_app_Engine_planStep(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    step: jint,
+    dark_first: jboolean,
+) -> jintArray {
+    // Not `on_screen`: the plan covers the canvas, so there is no surface.
+    // SAFETY: Kotlin passes only live handles, or 0.
+    let Some(canvas) = (unsafe { canvas(handle) }) else {
+        return std::ptr::null_mut();
+    };
+    let (w, h) = canvas.studio.check_size();
+    let Some((values, plan)) = canvas
+        .studio
+        .plan_step(step.max(0) as usize, dark_first != 0)
+    else {
+        return std::ptr::null_mut();
+    };
+    let mut all = vec![w as jint, h as jint, values as jint, plan.tone as jint];
+    all.extend(argb(&plan.now));
+    all.extend(argb(&plan.after));
+    int_array(&env, &all)
 }
 
 /// Width, height and ARGB pixels of the study sheet, or null.

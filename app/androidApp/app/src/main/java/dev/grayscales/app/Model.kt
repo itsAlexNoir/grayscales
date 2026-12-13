@@ -69,9 +69,21 @@ class Model(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("controls", Context.MODE_PRIVATE)
 
     var view by mutableIntStateOf(2)
-    var groups by mutableIntStateOf(3)
+    private var groupsNow by mutableIntStateOf(3)
+    var groups: Int
+        get() = groupsNow
+        set(value) {
+            groupsNow = value
+            record()
+        }
     var fitted by mutableStateOf(true)
-    var sigma by mutableFloatStateOf(3f)
+    private var sigmaNow by mutableFloatStateOf(3f)
+    var sigma: Float
+        get() = sigmaNow
+        set(value) {
+            sigmaNow = value
+            record()
+        }
     var lightness by mutableStateOf(true)
     var outline by mutableIntStateOf(0)
     var outlineWidth by mutableFloatStateOf(2f)
@@ -164,6 +176,27 @@ class Model(app: Application) : AndroidViewModel(app) {
     fun edit(next: Project) {
         project = next
         library.saveProject(study, next)
+        apply()
+    }
+
+    /** Set while the project's own values are being put on the controls. */
+    private var applying = false
+
+    /** A project with a medium brings its own values with it. */
+    private fun apply() {
+        if (project.medium == 0 || project.groups == 0) return
+        applying = true
+        groups = project.groups
+        sigma = project.simplify
+        edges = project.edges
+        applying = false
+    }
+
+    /** Keeps a change to those values with the project that has them. */
+    private fun record() {
+        if (applying || study.isEmpty() || project.medium == 0) return
+        val next = project.copy(groups = groups, simplify = sigma, edges = edges)
+        if (next != project) edit(next)
     }
 
     /** Counts the time between marks on the picture, leaving out long breaks. */
@@ -245,7 +278,13 @@ class Model(app: Application) : AndroidViewModel(app) {
     var fadeReference by mutableFloatStateOf(0f)
 
     /** 0 soft, 1 hard, 2 curved, 3 blocky. */
-    var edges by mutableIntStateOf(0)
+    private var edgesNow by mutableIntStateOf(0)
+    var edges: Int
+        get() = edgesNow
+        set(value) {
+            edgesNow = value
+            record()
+        }
 
     /** 1 removes what is around the subject, 2 blurs it. */
     var backgroundMode by mutableIntStateOf(2)
@@ -284,6 +323,7 @@ class Model(app: Application) : AndroidViewModel(app) {
         focus = Focus.OFF
         study = id
         project = library.project(id)
+        apply()
         selection = 0
         engine = start(photo)
         generation++
@@ -422,7 +462,7 @@ class Model(app: Application) : AndroidViewModel(app) {
     }
 
     /** An upright sRGB copy that fits 2224 x 1668 either way round, as RGBA bytes. */
-    private fun decode(uri: Uri): Triple<ByteArray, Int, Int>? = runCatching {
+    fun decode(uri: Uri): Triple<ByteArray, Int, Int>? = runCatching {
         val source = ImageDecoder.createSource(getApplication<Application>().contentResolver, uri)
         val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             val w = info.size.width

@@ -29,6 +29,9 @@ Everything runs on the device. There are no accounts and no servers.
 **Camera and tracing**
 
 - See the camera live in values and start a project from what you see
+- Choose what you work in (watercolour, pencil, charcoal, acrylic or markers) to start each project from settings that suit it
+- Get a step plan for painting it: one value at a time, light to dark or dark to light, with the white paper to leave marked, steps to tick off and a sheet to print
+- Check a painting done by hand: photograph it, mark the paper's corners, and see where it is too light or too dark compared with the reference
 - Lay the picture over the camera to trace onto paper, with the device on a stand
 - Anchor the picture to a table with AR (ARKit or ARCore), using the four corners of the paper
 - Print corner markers that help AR hold on to blank paper

@@ -1,8 +1,12 @@
 //! Value analysis using published methods: CIE L* and Rec.601 luma, Gaussian
 //! blur by repeated box blurs, and multi-level Otsu thresholds.
 
+mod check;
+mod plan;
 mod shapes;
 
+pub use check::{Comparison, compare, straighten};
+pub use plan::{Step, step, step_count};
 pub use shapes::{ColourGroups, area_filter, area_open, blocks, colour_groups};
 
 /// One byte of value per pixel.

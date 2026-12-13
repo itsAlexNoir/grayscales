@@ -71,6 +71,36 @@
         }
       }
     },
+    "A second coat darkens. The ink bleeds, so stop just short of each edge.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una segunda capa oscurece. La tinta se expande: para justo antes de cada borde."
+          }
+        }
+      }
+    },
+    "Acrylic": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acrílico"
+          }
+        }
+      }
+    },
+    "Acrylic dries darker: mix a little lighter than the swatch.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El acrílico oscurece al secar: mezcla un poco más claro que la muestra."
+          }
+        }
+      }
+    },
     "Add a photo": {
       "localizations": {
         "es": {
@@ -101,12 +131,42 @@
         }
       }
     },
+    "Adjust corners": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustar esquinas"
+          }
+        }
+      }
+    },
+    "After this step": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Después del paso"
+          }
+        }
+      }
+    },
     "Airbrush": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Aerógrafo"
+          }
+        }
+      }
+    },
+    "Alcohol markers": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rotuladores de alcohol"
           }
         }
       }
@@ -121,12 +181,32 @@
         }
       }
     },
+    "All steps on one sheet": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos los pasos en una hoja"
+          }
+        }
+      }
+    },
     "Anchor to the table (AR)": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Fijar a la mesa (RA)"
+          }
+        }
+      }
+    },
+    "Another photo": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otra foto"
           }
         }
       }
@@ -251,6 +331,16 @@
         }
       }
     },
+    "Build the darks in layers, with light pressure first.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Construye los oscuros por capas, primero con poca presión."
+          }
+        }
+      }
+    },
     "Camera": {
       "localizations": {
         "es": {
@@ -297,6 +387,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Etiquetas"
+          }
+        }
+      }
+    },
+    "Charcoal": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carboncillo"
+          }
+        }
+      }
+    },
+    "Check my work": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisar mi trabajo"
           }
         }
       }
@@ -361,6 +471,16 @@
         }
       }
     },
+    "Compare": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comparar"
+          }
+        }
+      }
+    },
     "Continue": {
       "localizations": {
         "es": {
@@ -387,6 +507,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fríos"
+          }
+        }
+      }
+    },
+    "Corner %lld": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esquina %lld"
           }
         }
       }
@@ -427,6 +557,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Recorta y pon una fuera de cada esquina del papel."
+          }
+        }
+      }
+    },
+    "Dark to light": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De oscuro a claro"
           }
         }
       }
@@ -501,12 +641,32 @@
         }
       }
     },
+    "Differences": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diferencias"
+          }
+        }
+      }
+    },
     "Divider between colour and values": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Divisor entre color y valores"
+          }
+        }
+      }
+    },
+    "Divider between reference and painting": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Divisor entre referencia y pintura"
           }
         }
       }
@@ -537,6 +697,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Arrastra un rectángulo"
+          }
+        }
+      }
+    },
+    "Drag the four points to the corners of your paper.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrastra los cuatro puntos a las esquinas de tu papel."
           }
         }
       }
@@ -901,6 +1071,16 @@
         }
       }
     },
+    "Lay in the large masses first, then lift out the lights.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coloca primero las grandes masas y luego saca las luces."
+          }
+        }
+      }
+    },
     "Layer %lld": {
       "localizations": {
         "es": {
@@ -941,12 +1121,32 @@
         }
       }
     },
+    "Leave the blue stripes: that is your white paper.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deja las rayas azules: es tu blanco del papel."
+          }
+        }
+      }
+    },
     "Letter": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Carta"
+          }
+        }
+      }
+    },
+    "Light to dark": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De claro a oscuro"
           }
         }
       }
@@ -1041,6 +1241,16 @@
         }
       }
     },
+    "Medium": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Técnica"
+          }
+        }
+      }
+    },
     "Merge down": {
       "localizations": {
         "es": {
@@ -1121,12 +1331,42 @@
         }
       }
     },
+    "My painting": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mi pintura"
+          }
+        }
+      }
+    },
     "New project": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Proyecto nuevo"
+          }
+        }
+      }
+    },
+    "Next step": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paso siguiente"
+          }
+        }
+      }
+    },
+    "Not chosen": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin elegir"
           }
         }
       }
@@ -1261,6 +1501,16 @@
         }
       }
     },
+    "Order": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orden"
+          }
+        }
+      }
+    },
     "Outlines": {
       "localizations": {
         "es": {
@@ -1291,12 +1541,42 @@
         }
       }
     },
+    "Paint now": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pintar ahora"
+          }
+        }
+      }
+    },
+    "Paint the orange areas with this value.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinta las zonas naranjas con este valor."
+          }
+        }
+      }
+    },
     "Photo": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Foto"
+          }
+        }
+      }
+    },
+    "Photograph your painting, or choose a photo of it.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotografía tu pintura o elige una foto de ella."
           }
         }
       }
@@ -1381,6 +1661,16 @@
         }
       }
     },
+    "Previous step": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paso anterior"
+          }
+        }
+      }
+    },
     "Print corner markers": {
       "localizations": {
         "es": {
@@ -1461,6 +1751,16 @@
         }
       }
     },
+    "Reference on the left, your painting on the right.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La referencia a la izquierda, tu pintura a la derecha."
+          }
+        }
+      }
+    },
     "Remove": {
       "localizations": {
         "es": {
@@ -1517,6 +1817,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Restaurar…"
+          }
+        }
+      }
+    },
+    "Room light changes a photo, so the lightest and darkest points were matched before comparing.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La luz de la habitación cambia una foto, así que antes de comparar se igualaron los puntos más claro y más oscuro."
           }
         }
       }
@@ -1637,6 +1947,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Compartir PNG"
+          }
+        }
+      }
+    },
+    "Show": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar"
           }
         }
       }
@@ -1781,6 +2101,36 @@
         }
       }
     },
+    "Step %lld of %lld": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paso %1$lld de %2$lld"
+          }
+        }
+      }
+    },
+    "Step done": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paso hecho"
+          }
+        }
+      }
+    },
+    "Step plan": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan por pasos"
+          }
+        }
+      }
+    },
     "Straight lines": {
       "localizations": {
         "es": {
@@ -1807,6 +2157,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Simetría"
+          }
+        }
+      }
+    },
+    "Take a photo": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hacer una foto"
           }
         }
       }
@@ -1881,6 +2241,26 @@
         }
       }
     },
+    "The photo could not be read": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo leer la foto"
+          }
+        }
+      }
+    },
+    "The reference is a single flat value, so there is nothing to plan.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La referencia es un solo valor plano, así que no hay nada que planificar."
+          }
+        }
+      }
+    },
     "Thickness": {
       "localizations": {
         "es": {
@@ -1917,6 +2297,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hoy"
+          }
+        }
+      }
+    },
+    "Too dark: %lld%%": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demasiado oscuro: %lld %%"
+          }
+        }
+      }
+    },
+    "Too light: %lld%%": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demasiado claro: %lld %%"
           }
         }
       }
@@ -1971,6 +2371,16 @@
         }
       }
     },
+    "Use few coats and do not overlap: overlaps streak and tire the paper.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa pocas capas y no solapes: los solapes dejan marcas y cansan el papel."
+          }
+        }
+      }
+    },
     "Value %lld": {
       "localizations": {
         "es": {
@@ -2017,6 +2427,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Visible"
+          }
+        }
+      }
+    },
+    "Water-based markers": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rotuladores al agua"
+          }
+        }
+      }
+    },
+    "Watercolour": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acuarela"
+          }
+        }
+      }
+    },
+    "Watercolour dries lighter: mix a little darker than the swatch.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La acuarela aclara al secar: mezcla un poco más oscuro que la muestra."
           }
         }
       }

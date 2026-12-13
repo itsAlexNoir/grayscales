@@ -17,6 +17,28 @@ struct Project: Codable, Equatable {
     var seconds = 0.0
     /// The name of the collection it is in, or empty.
     var collection = ""
+    /// The step plan goes dark to light, as for opaque paint.
+    var darkFirst = false
+    /// The steps ticked off, a bit each; dark to light from bit 16.
+    var stepsDone = 0
+    /// What it is painted or drawn with, an index of `Medium.all`.
+    var medium = 0
+    /// With a medium, the project keeps its own values: their number, how
+    /// much they are simplified and the kind of edges. 0 groups until then.
+    var groups = 0
+    var simplify = 0.0
+    var edges = 0
+
+    /// Takes a medium and its usual settings; all stay editable.
+    mutating func choose(_ chosen: Int) {
+        guard chosen != medium else { return }
+        medium = chosen
+        let usual = Medium.all[chosen]
+        guard usual.groups > 0 else { return }
+        (groups, simplify, edges) = (usual.groups, usual.simplify, usual.edges)
+        darkFirst = usual.darkFirst
+        stepsDone = 0
+    }
 
     init() {}
 
@@ -29,7 +51,56 @@ struct Project: Codable, Equatable {
         self.status = min(max(status, 0), Self.statuses.count - 1)
         seconds = max(0, try values.decodeIfPresent(Double.self, forKey: .seconds) ?? 0)
         collection = try values.decodeIfPresent(String.self, forKey: .collection) ?? ""
+        darkFirst = try values.decodeIfPresent(Bool.self, forKey: .darkFirst) ?? false
+        stepsDone = try values.decodeIfPresent(Int.self, forKey: .stepsDone) ?? 0
+        let medium = try values.decodeIfPresent(Int.self, forKey: .medium) ?? 0
+        self.medium = min(max(medium, 0), Medium.all.count - 1)
+        groups = try values.decodeIfPresent(Int.self, forKey: .groups) ?? 0
+        simplify = try values.decodeIfPresent(Double.self, forKey: .simplify) ?? 0
+        edges = try values.decodeIfPresent(Int.self, forKey: .edges) ?? 0
     }
+}
+
+/// A way of painting or drawing, with where its values usually start. These are
+/// studio rules of thumb, to be corrected with one's own paper and paints.
+struct Medium {
+    let name: String
+    let groups: Int
+    let simplify: Double
+    /// 0 soft, 1 hard, 2 curved, 3 blocky.
+    let edges: Int
+    /// Opaque paint is often laid dark first.
+    let darkFirst: Bool
+    /// What to remember while painting a step.
+    let tip: String
+
+    private init(_ name: String, _ groups: Int, _ simplify: Double, _ edges: Int, _ tip: String, darkFirst: Bool = false) {
+        (self.name, self.groups, self.simplify, self.edges) = (name, groups, simplify, edges)
+        (self.tip, self.darkFirst) = (tip, darkFirst)
+    }
+
+    static let all = [
+        Medium(String(localized: "Not chosen"), 0, 0, 0, ""),
+        Medium(
+            String(localized: "Watercolour"), 4, 6, 2,
+            String(localized: "Watercolour dries lighter: mix a little darker than the swatch.")),
+        Medium(
+            String(localized: "Pencil"), 5, 3, 0,
+            String(localized: "Build the darks in layers, with light pressure first.")),
+        Medium(
+            String(localized: "Charcoal"), 3, 10, 0,
+            String(localized: "Lay in the large masses first, then lift out the lights.")),
+        Medium(
+            String(localized: "Acrylic"), 5, 8, 2,
+            String(localized: "Acrylic dries darker: mix a little lighter than the swatch."),
+            darkFirst: true),
+        Medium(
+            String(localized: "Alcohol markers"), 4, 6, 2,
+            String(localized: "A second coat darkens. The ink bleeds, so stop just short of each edge.")),
+        Medium(
+            String(localized: "Water-based markers"), 3, 10, 2,
+            String(localized: "Use few coats and do not overlap: overlaps streak and tire the paper.")),
+    ]
 }
 
 /// Title, notes, state, time spent and photos of the work in progress.
@@ -52,6 +123,12 @@ struct ProjectView: View {
                 TextField("Collection", text: $project.collection)
                 TextField("Description", text: $project.description, axis: .vertical)
                     .lineLimit(2...6)
+                Picker(
+                    "Medium",
+                    selection: Binding(get: { project.medium }, set: { project.choose($0) })
+                ) {
+                    ForEach(Medium.all.indices, id: \.self) { Text(Medium.all[$0].name) }
+                }
                 Picker("Status", selection: $project.status) {
                     ForEach(Project.statuses.indices, id: \.self) { Text(Project.statuses[$0]) }
                 }

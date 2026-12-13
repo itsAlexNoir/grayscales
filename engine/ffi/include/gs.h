@@ -177,6 +177,22 @@ void gs_undo(GsCanvas *canvas, bool redo);
 void gs_trim_memory(GsCanvas *canvas);
 void gs_render(GsCanvas *canvas);
 
+/* The size of each picture gs_check writes. */
+void gs_check_size(const GsCanvas *canvas, uint32_t *width, uint32_t *height);
+
+/* Compares a photo of the painting with the reference. corners: eight floats,
+   x and y of the sheet in the photo from the top left, clockwise. out: four
+   RGBA pictures (straightened, reference values, work values, difference).
+   shares: how much is too light and too dark, 0 to 1. */
+bool gs_check(const GsCanvas *canvas, const uint8_t *work, uint32_t width, uint32_t height,
+              const float *corners, uint8_t *out, float *shares);
+
+/* Step `step` of the painting plan: two RGBA pictures of gs_check_size, what to
+   paint now and the sheet after it, and in `tone` the gray it lays down.
+   Returns the number of values, or 0 past the end. */
+uint32_t gs_plan_step(const GsCanvas *canvas, uint32_t step, bool dark_first, uint8_t *out,
+                      uint8_t *tone);
+
 void gs_info(const GsCanvas *canvas, GsInfo *info);
 void gs_set_cut(GsCanvas *canvas, uint32_t index, uint16_t value);
 void gs_reset_cuts(GsCanvas *canvas);

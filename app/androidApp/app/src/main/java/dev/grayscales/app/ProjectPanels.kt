@@ -107,6 +107,12 @@ fun ProjectSheet(
             project.description, { edit(project.copy(description = it)) },
             Modifier.fillMaxWidth(), label = { Text(tr(R.string.s_description)) }, minLines = 2,
         )
+        Text(tr(R.string.s_medium))
+        Bar {
+            media.forEachIndexed { i, medium ->
+                Chip(medium.name, project.medium == i) { edit(project.choose(i)) }
+            }
+        }
         Bar {
             statuses.forEachIndexed { i, name ->
                 Chip(name, project.status == i) { edit(project.copy(status = i)) }

@@ -12,6 +12,8 @@ struct ContentView: View {
     @State private var shared: Shared?
     @State private var showingBackground = false
     @State private var tracing: Traced?
+    @State private var checking = false
+    @State private var planning = false
     private let blink = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -54,6 +56,8 @@ struct ContentView: View {
         .statusBarHidden(model.fullScreen)
         .sheet(isPresented: $showingBackground) { BackgroundPanel(model: model) }
         .fullScreenCover(item: $tracing) { TraceView(picture: $0.image) }
+        .fullScreenCover(isPresented: $checking) { CheckView(model: model) }
+        .fullScreenCover(isPresented: $planning) { PlanView(model: model) }
         .sheet(isPresented: $showingProject) {
             if let id = model.study?.id { ProjectView(id: id, project: $model.project) }
         }
@@ -77,6 +81,8 @@ struct ContentView: View {
     private func perform(_ command: Model.Command) {
         switch command {
         case .png: sharePNG()
+        case .plan: planning = true
+        case .check: checking = true
         }
     }
 
@@ -138,6 +144,8 @@ struct ContentView: View {
                 Button("Background", systemImage: "person.and.background.dotted") {
                     showingBackground = true
                 }
+                Button("Step plan", systemImage: "list.number") { planning = true }
+                Button("Check my work", systemImage: "checkmark.rectangle") { checking = true }
                 Button("Live camera values", systemImage: "camera.viewfinder") { model.pick(.live) }
                 Button("Trace on paper", systemImage: "square.on.square.dashed") {
                     if let image = model.canvas?.export() { tracing = Traced(image: image) }

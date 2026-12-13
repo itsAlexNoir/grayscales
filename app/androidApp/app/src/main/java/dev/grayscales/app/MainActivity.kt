@@ -48,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,7 +88,9 @@ private fun App(model: Model) {
     var showingBackground by remember { mutableStateOf(false) }
     var showingCamera by remember { mutableStateOf(false) }
     var tracing by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-    val sources = rememberSources(model)
+    var checking by rememberSaveable { mutableStateOf(false) }
+    var planning by rememberSaveable { mutableStateOf(false) }
+    val sources = rememberSources(model::load)
     val context = LocalContext.current
     val view = LocalView.current
 
@@ -125,6 +128,14 @@ private fun App(model: Model) {
         TraceScreen(it) { tracing = null }
         return
     }
+    if (checking && !model.atHome) {
+        CheckScreen(model) { checking = false }
+        return
+    }
+    if (planning && !model.atHome) {
+        PlanScreen(model) { planning = false }
+        return
+    }
     if (model.atHome) {
         Home(model, sources)
         return
@@ -153,6 +164,8 @@ private fun App(model: Model) {
                         tr(R.string.s_fit_to_screen) to { canvas?.resetView() ?: Unit },
                         tr(R.string.s_replace_reference) to { showingSources = true },
                         tr(R.string.s_background) to { showingBackground = true },
+                        tr(R.string.s_step_plan) to { planning = true },
+                        tr(R.string.s_check_my_work) to { checking = true },
                         tr(R.string.s_live_camera_values) to { showingCamera = true },
                         tr(R.string.s_trace_on_paper) to { tracing = picture(model) },
                         tr(R.string.s_study_sheet) to { shareSheet(context, model) },
@@ -294,7 +307,7 @@ private fun App(model: Model) {
 
 /** A button that opens a list of actions. */
 @Composable
-private fun Choices(label: String, actions: List<Pair<String, () -> Unit>>) {
+fun Choices(label: String, actions: List<Pair<String, () -> Unit>>) {
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton({ open = true }) { Text(label) }
